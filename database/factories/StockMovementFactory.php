@@ -18,7 +18,7 @@ class StockMovementFactory extends Factory
     public function definition(): array
     {
         $type = fake()->randomElement(['in', 'out', 'adjust', 'release']);
-        $delta = fake()->randomInt(1, 100);
+        $delta = fake()->numberBetween(1, 100);
         
         if (in_array($type, ['out', 'adjust'])) {
             $delta = -$delta;
@@ -32,5 +32,15 @@ class StockMovementFactory extends Factory
             'ref_id' => fake()->randomNumber(),
             'created_at' => fake()->dateTimeBetween('-1 year', 'now'),
         ];
+    }
+
+    /**
+     * Create a new model instance.
+     */
+    public function newModel(array $attributes = [])
+    {
+        $model = new \App\Models\StockMovement($attributes);
+        $model->timestamps = false;
+        return $model;
     }
 }

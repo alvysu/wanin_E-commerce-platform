@@ -23,6 +23,14 @@ class StockMovement extends Model
     ];
 
     /**
+     * Indicate if the model should be timestamped.
+     */
+    public function usesTimestamps(): bool
+    {
+        return false;
+    }
+
+    /**
      * Get the product that owns the stock movement.
      */
     public function product(): BelongsTo
