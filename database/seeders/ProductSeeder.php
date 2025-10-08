@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductInventory;
 use App\Models\StockMovement;
+use App\Models\User;
 use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
@@ -16,15 +17,28 @@ class ProductSeeder extends Seeder
     public function run(): void
     {
         $categories = Category::all();
+        $sellers = User::where('role', 'seller')->get();
+
+        // 確保有賣家存在
+        if ($sellers->isEmpty()) {
+            $sellers = collect([
+                User::factory()->seller()->create(),
+                User::factory()->seller()->create(),
+                User::factory()->seller()->create(),
+            ]);
+        }
 
         // 建立 300 個商品
         for ($i = 0; $i < 300; $i++) {
             $product = Product::factory()
-                ->state(['category_id' => $categories->random()->id])
+                ->state([
+                    'category_id' => $categories->random()->id,
+                    'seller_id' => $sellers->random()->id,
+                ])
                 ->create();
 
             // 建立商品庫存
-            $stockQty = fake()->numberBetween(0, 500);
+            $stockQty = fake()->numberBetween(0, 100);
             $safetyStock = fake()->numberBetween(5, 50);
             
             $inventory = ProductInventory::create([
