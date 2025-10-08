@@ -12,6 +12,16 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
-        User::factory(50)->create();
+        // 建立一個管理員
+        User::factory()->admin()->create([
+            'name' => 'Admin User',
+            'email' => 'admin@example.com',
+        ]);
+
+        // 建立一些賣家
+        User::factory(10)->seller()->create();
+
+        // 建立一般買家
+        User::factory(39)->buyer()->create();
     }
 }
