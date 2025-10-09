@@ -9,7 +9,8 @@ use Illuminate\Support\Str;
 class PersonalAccessToken extends Model
 {
     protected $fillable = [
-        'user_id',
+        'tokenable_type',
+        'tokenable_id',
         'name',
         'token',
         'abilities',
@@ -32,7 +33,15 @@ class PersonalAccessToken extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'tokenable_id');
+    }
+
+    /**
+     * Get the tokenable model that the access token belongs to.
+     */
+    public function tokenable()
+    {
+        return $this->morphTo();
     }
 
     /**
@@ -43,7 +52,8 @@ class PersonalAccessToken extends Model
         $plainTextToken = Str::random(64);
         
         $personalAccessToken = static::create([
-            'user_id' => $user->id,
+            'tokenable_type' => User::class,
+            'tokenable_id' => $user->id,
             'name' => $name,
             'token' => hash('sha256', $plainTextToken),
             'abilities' => $abilities,
@@ -79,12 +89,5 @@ class PersonalAccessToken extends Model
         return static::where('token', hash('sha256', $token))->first();
     }
 
-    /**
-     * Get the tokenable model that the access token belongs to.
-     */
-    public function tokenable()
-    {
-        return $this->user();
-    }
 }
 

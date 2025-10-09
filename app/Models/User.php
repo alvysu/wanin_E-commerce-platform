@@ -15,6 +15,14 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     /**
+     * 啟用自動時間戳記管理
+     * 使用標準時間欄位：created_at, updated_at
+     *
+     * @var bool
+     */
+    public $timestamps = true;
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
