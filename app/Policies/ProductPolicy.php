@@ -28,14 +28,19 @@ class ProductPolicy
      */
     public function create(User $user): bool
     {
+        // 檢查使用者的 role 是否為 "seller"
         return $user->isSeller();
     }
 
     /**
+     * 
      * 更新商品（僅商品的擁有者 seller）
      */
     public function update(User $user, Product $product): bool
     {
+        // 兩個條件都要滿足：
+        // 1. 使用者是 seller
+        // 2. 這個商品是這個 seller 的
         return $user->isSeller() && $product->seller_id === $user->id;
     }
 

@@ -23,6 +23,9 @@ class ProductInventory extends Model
         'safety_stock' => 'integer',
     ];
 
+    // 讓 available_stock 以屬性形式出現在序列化輸出中
+    protected $appends = ['available_stock'];
+
     public $timestamps = false;
 
     /**
@@ -47,6 +50,15 @@ class ProductInventory extends Model
     public function isBelowSafetyStock(): bool
     {
         return $this->stock_qty <= $this->safety_stock;
+    }
+
+    /**
+     * 取得可用庫存（庫存量 - 安全存量，且不為負）
+     */
+    public function getAvailableStockAttribute(): int
+    {
+        $available = (int) $this->stock_qty - (int) $this->safety_stock;
+        return $available > 0 ? $available : 0;
     }
 
     /**

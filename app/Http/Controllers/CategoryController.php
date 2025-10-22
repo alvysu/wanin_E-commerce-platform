@@ -11,9 +11,10 @@ use Illuminate\Http\Request;
 class CategoryController extends Controller
 {
     protected CategoryService $categoryService;
+    // 類別屬性（有型別）：這裡保留一個 Service 物件
 
     /**
-     * 注入 CategoryService
+     * ★ 依賴注入（DI）：Laravel 會自動 new CategoryService 並塞進來
      */
     public function __construct(CategoryService $categoryService)
     {
@@ -22,6 +23,8 @@ class CategoryController extends Controller
 
     /**
      * 取得所有分類列表（扁平）
+     * Request $request：拿查詢參數用（這裡其實沒用到）。
+     * JsonResponse：回傳型別提示（在 IDE 看起來更清楚）。
      */
     public function index(Request $request): JsonResponse
     {
@@ -55,7 +58,7 @@ class CategoryController extends Controller
                     'message' => '您沒有權限執行此操作',
                 ], AppConstants::HTTP_FORBIDDEN);
             }
-
+            //$this 是一個特殊的變數，它永遠指向當前正在運行程式碼的物件實例。
             $category = $this->categoryService->createCategory($request->validated());
 
             return response()->json([

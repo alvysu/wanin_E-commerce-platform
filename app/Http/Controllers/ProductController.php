@@ -36,7 +36,9 @@ class ProductController extends Controller
             ];
 
             $perPage = $request->input('per_page', 15);
+            //dump($filters,$perPage);
             $products = $this->productService->getProducts($filters, $perPage);
+            //dd($products);
 
             return response()->json([
                 'success' => true,

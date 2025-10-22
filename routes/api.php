@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\CustomSanctumAuth;
@@ -65,34 +66,23 @@ Route::middleware(CustomSanctumAuth::class)->group(function () {
 
 /*
 |--------------------------------------------------------------------------
-| Product Routes（商品路由）
+| Product Routes（商品路由 - 公開瀏覽）
 |--------------------------------------------------------------------------
+| 這些路由用於一般用戶瀏覽商品，不包含管理功能
 */
 
-// 公開路由
+// 公開路由 - 商品瀏覽
 Route::get('/products', [ProductController::class, 'index'])
     ->name('api.products.index');
 
 Route::get('/products/{id}', [ProductController::class, 'show'])
     ->name('api.products.show');
 
-// 需要認證的路由（seller 權限由 Policy 控制）
-Route::middleware(CustomSanctumAuth::class)->group(function () {
-    Route::post('/products', [ProductController::class, 'store'])
-        ->name('api.products.store');
-    
-    Route::patch('/products/{id}', [ProductController::class, 'update'])
-        ->name('api.products.update');
-    
-    Route::delete('/products/{id}', [ProductController::class, 'destroy'])
-        ->name('api.products.destroy');
-});
-
 /*
 |--------------------------------------------------------------------------
-| Seller Product Routes（賣家商品路由 - 語義化）
+| Seller Product Routes（賣家商品路由 - 完整 CRUD）
 |--------------------------------------------------------------------------
-| 這些路由提供更語義化的 URL，但底層使用相同的 ProductController
+| 這些路由專門提供賣家的商品管理功能
 */
 
 Route::middleware(CustomSanctumAuth::class)->prefix('seller')->group(function () {
@@ -110,5 +100,47 @@ Route::middleware(CustomSanctumAuth::class)->prefix('seller')->group(function ()
     
     Route::delete('/products/{id}', [ProductController::class, 'destroy'])
         ->name('api.seller.products.destroy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Cart Routes（購物車路由）
+|--------------------------------------------------------------------------
+| 購物車功能使用 Cookie 管理，支援匿名購物車
+| Cookie 名稱：cart_sid，過期時間：7天
+*/
+
+// 購物車公開路由（支援匿名購物車）
+Route::prefix('cart')->group(function () {
+    // 查看購物車
+    Route::get('/', [CartController::class, 'index'])
+        ->name('api.cart.index');
+    
+    // 加入商品到購物車
+    Route::post('/items', [CartController::class, 'store'])
+        ->name('api.cart.items.store');
+    
+    // 更新購物車商品數量
+    Route::patch('/items/{id}', [CartController::class, 'update'])
+        ->name('api.cart.items.update');
+    
+    // 從購物車移除商品
+    Route::delete('/items/{id}', [CartController::class, 'destroy'])
+        ->name('api.cart.items.destroy');
+    
+    // 清空購物車
+    Route::delete('/', [CartController::class, 'clear'])
+        ->name('api.cart.clear');
+});
+
+// 需要認證的購物車路由
+Route::middleware(CustomSanctumAuth::class)->prefix('cart')->group(function () {
+    // 查看使用者購物車
+    Route::get('/user', [CartController::class, 'userCart'])
+        ->name('api.cart.user');
+    
+    // 合併匿名購物車到使用者購物車
+    Route::post('/merge', [CartController::class, 'merge'])
+        ->name('api.cart.merge');
 });
 
