@@ -25,6 +25,28 @@ class OrderItem extends Model
     ];
 
     /**
+     * 使用 BC Math 計算行總計
+     */
+    public function calculateLineTotal(): string
+    {
+        return bcmul($this->unit_price, $this->qty, 2);
+    }
+
+    /**
+     * 在儲存前自動計算行總計
+     */
+    protected static function boot()
+    {
+        parent::boot();
+        
+        static::saving(function ($orderItem) {
+            if (empty($orderItem->line_total)) {
+                $orderItem->line_total = $orderItem->calculateLineTotal();
+            }
+        });
+    }
+
+    /**
      * Get the order that owns the order item.
      */
     public function order(): BelongsTo

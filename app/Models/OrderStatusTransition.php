@@ -10,6 +10,11 @@ class OrderStatusTransition extends Model
 {
     use HasFactory;
 
+    /**
+     * 此模型不使用自動 timestamps（資料表僅有 created_at）。
+     */
+    public $timestamps = false;
+
     protected $fillable = [
         'order_id',
         'from_status',

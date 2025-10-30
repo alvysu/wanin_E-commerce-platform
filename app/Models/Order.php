@@ -23,6 +23,20 @@ class Order extends Model
         'total_amount' => 'decimal:2',
     ];
 
+    /**
+     * 使用 BC Math 進行精確計算
+     */
+    public function calculateTotalAmount(): string
+    {
+        $total = '0.00';
+        
+        foreach ($this->items as $item) {
+            $total = bcadd($total, $item->line_total, 2);
+        }
+        
+        return $total;
+    }
+
     protected static function boot()
     {
         parent::boot();
