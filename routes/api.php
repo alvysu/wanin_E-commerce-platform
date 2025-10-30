@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\CustomSanctumAuth;
 use Illuminate\Support\Facades\Route;
@@ -142,5 +143,62 @@ Route::middleware(CustomSanctumAuth::class)->prefix('cart')->group(function () {
     // 合併匿名購物車到使用者購物車
     Route::post('/merge', [CartController::class, 'merge'])
         ->name('api.cart.merge');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Order Routes（訂單路由）
+|--------------------------------------------------------------------------
+| 訂單功能需要認證，支援買家和賣家查看
+*/
+
+Route::middleware(CustomSanctumAuth::class)->prefix('orders')->group(function () {
+    // 建立訂單（從購物車）
+    Route::post('/', [OrderController::class, 'store'])
+        ->name('api.orders.store');
+    
+    // 取得訂單列表（買家看自己的，賣家看賣給自己的）
+    Route::get('/', [OrderController::class, 'index'])
+        ->name('api.orders.index');
+    
+    // 訂單統計（需放在動態參數前，避免被 {id} 攔截）
+    Route::get('/stats', [OrderController::class, 'stats'])
+        ->name('api.orders.stats');
+
+    // 取得單一訂單詳情
+    Route::get('/{id}', [OrderController::class, 'show'])
+        ->whereNumber('id')
+        ->name('api.orders.show');
+    
+    // 訂單狀態查詢
+    Route::get('/{id}/status', [OrderController::class, 'status'])
+        ->whereNumber('id')
+        ->name('api.orders.status');
+    
+    // 訂單狀態歷史
+    Route::get('/{id}/transitions', [OrderController::class, 'transitions'])
+        ->whereNumber('id')
+        ->name('api.orders.transitions');
+    
+    // 訂單狀態轉換
+    Route::post('/{id}/pay', [OrderController::class, 'pay'])
+        ->whereNumber('id')
+        ->name('api.orders.pay');
+    
+    Route::post('/{id}/ship', [OrderController::class, 'ship'])
+        ->whereNumber('id')
+        ->name('api.orders.ship');
+    
+    Route::post('/{id}/complete', [OrderController::class, 'complete'])
+        ->whereNumber('id')
+        ->name('api.orders.complete');
+    
+    Route::post('/{id}/cancel', [OrderController::class, 'cancel'])
+        ->whereNumber('id')
+        ->name('api.orders.cancel');
+    
+    Route::post('/{id}/refund', [OrderController::class, 'refund'])
+        ->whereNumber('id')
+        ->name('api.orders.refund');
 });
 
