@@ -305,7 +305,7 @@ class OrderService
      */
     public function getOrderById(int $orderId, int $userId, string $role = 'buyer'): ?Order
     {
-        $query = Order::with(['items.product', 'user']);
+        $query = Order::with(['items.product.seller', 'user']);
 
         if ($role === 'buyer') {
             $query->where('user_id', $userId);

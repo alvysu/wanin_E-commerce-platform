@@ -226,6 +226,7 @@ class OrderController extends Controller
                             'seller' => [
                                 'id' => $item->product->seller->id,
                                 'name' => $item->product->seller->name,
+                                'email' => $item->product->seller->email,
                             ]
                         ]
                     ];

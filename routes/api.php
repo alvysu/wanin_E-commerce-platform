@@ -116,10 +116,10 @@ Route::prefix('cart')->group(function () {
     // 查看購物車
     Route::get('/', [CartController::class, 'index'])
         ->name('api.cart.index');
-    
-    // 加入商品到購物車
+
+    // 匿名加入商品到購物車（使用 cookie sid）
     Route::post('/items', [CartController::class, 'store'])
-        ->name('api.cart.items.store');
+        ->name('api.cart.items.store.public');
     
     // 更新購物車商品數量
     Route::patch('/items/{id}', [CartController::class, 'update'])
@@ -136,6 +136,9 @@ Route::prefix('cart')->group(function () {
 
 // 需要認證的購物車路由
 Route::middleware(CustomSanctumAuth::class)->prefix('cart')->group(function () {
+    // 已登入加入商品到購物車（使用 user_id 購物車）
+    Route::post('/user/items', [CartController::class, 'store'])
+        ->name('api.cart.user.items.store');
     // 查看使用者購物車
     Route::get('/user', [CartController::class, 'userCart'])
         ->name('api.cart.user');
