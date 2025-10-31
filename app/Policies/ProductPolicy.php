@@ -28,8 +28,8 @@ class ProductPolicy
      */
     public function create(User $user): bool
     {
-        // 檢查使用者的 role 是否為 "seller"
-        return $user->isSeller();
+        // seller 或 admin 可建立商品
+        return $user->isSeller() || $user->isAdmin();
     }
 
     /**
@@ -38,9 +38,10 @@ class ProductPolicy
      */
     public function update(User $user, Product $product): bool
     {
-        // 兩個條件都要滿足：
-        // 1. 使用者是 seller
-        // 2. 這個商品是這個 seller 的
+        // admin 擁有所有權限；否則僅限商品擁有者 seller
+        if ($user->isAdmin()) {
+            return true;
+        }
         return $user->isSeller() && $product->seller_id === $user->id;
     }
 
@@ -49,6 +50,10 @@ class ProductPolicy
      */
     public function delete(User $user, Product $product): bool
     {
+        // admin 擁有所有權限；否則僅限商品擁有者 seller
+        if ($user->isAdmin()) {
+            return true;
+        }
         return $user->isSeller() && $product->seller_id === $user->id;
     }
 }
