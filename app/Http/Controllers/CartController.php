@@ -27,9 +27,9 @@ class CartController extends Controller
     {
         try {
             $cart = $this->cartService->getOrCreateCart($request);
-            
+
             $cart->load(['items.product.category', 'items.product.inventory']);
-            
+
             $response = response()->json([
                 'success' => true,
                 'data' => [
@@ -61,8 +61,10 @@ class CartController extends Controller
                 ],
             ]);
 
-            // 設定 cart_sid cookie（7天過期）
-            $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            // 匿名購物車才設定 cart_sid cookie（7天過期）
+            if (!is_null($cart->sid)) {
+                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            }
 
             return $response;
         } catch (\Exception $e) {
@@ -79,6 +81,15 @@ class CartController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // 角色限制：buyer、admin 允許購物；seller 禁止
+        if ($user = $request->user()) {
+            if ($user->isSeller() && !$user->isAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => '賣家不可加入購物車',
+                ], 403);
+            }
+        }
         $request->validate([
             'product_id' => 'required|integer|exists:products,id',
             'qty' => 'required|integer|min:1',
@@ -149,8 +160,10 @@ class CartController extends Controller
                 ],
             ]);
 
-            // 設定 cart_sid cookie
-            $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            // 匿名購物車才設定 cart_sid cookie
+            if (!is_null($cart->sid)) {
+                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            }
 
             return $response;
         } catch (\Exception $e) {
@@ -168,6 +181,15 @@ class CartController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        // 角色限制：buyer、admin 允許購物；seller 禁止
+        if ($user = $request->user()) {
+            if ($user->isSeller() && !$user->isAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => '賣家不可變更購物車',
+                ], 403);
+            }
+        }
         $request->validate([
             'qty' => 'required|integer|min:0',
         ]);
@@ -186,7 +208,10 @@ class CartController extends Controller
                     'success' => true,
                     'message' => '商品已從購物車移除',
                 ]);
-                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                // 匿名購物車才設定 cart_sid cookie
+                if (!is_null($cart->sid)) {
+                    $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                }
                 return $response;
             }
 
@@ -220,7 +245,9 @@ class CartController extends Controller
                     ],
                 ],
             ]);
-            $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            if (!is_null($cart->sid)) {
+                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            }
 
             return $response;
         } catch (\Exception $e) {
@@ -238,6 +265,15 @@ class CartController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        // 角色限制：buyer、admin 允許購物；seller 禁止
+        if ($user = $request->user()) {
+            if ($user->isSeller() && !$user->isAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => '賣家不可變更購物車',
+                ], 403);
+            }
+        }
         try {
             $cart = $this->cartService->getOrCreateCart($request);
             $cartItem = $cart->items()->findOrFail($id);
@@ -249,7 +285,9 @@ class CartController extends Controller
                 'success' => true,
                 'message' => "商品「{$productName}」已從購物車移除",
             ]);
-            $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            if (!is_null($cart->sid)) {
+                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            }
 
             return $response;
         } catch (\Exception $e) {
@@ -266,6 +304,15 @@ class CartController extends Controller
      */
     public function clear(Request $request): JsonResponse
     {
+        // 角色限制：buyer、admin 允許購物；seller 禁止
+        if ($user = $request->user()) {
+            if ($user->isSeller() && !$user->isAdmin()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => '賣家不可變更購物車',
+                ], 403);
+            }
+        }
         try {
             $cart = $this->cartService->getOrCreateCart($request);
             $cart->items()->delete();

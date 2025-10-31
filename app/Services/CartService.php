@@ -11,19 +11,30 @@ class CartService
     /**
      * 取得或建立購物車
      * 使用 Cookie 中的 cart_sid 來識別購物車
-     * 
+     *
      * @param Request $request
      * @return Cart
      */
     public function getOrCreateCart(Request $request): Cart
     {
+        // 若已登入，使用者購物車優先（以 user_id 辨識）
+        if ($user = $request->user()) {
+            return Cart::firstOrCreate(
+                ['user_id' => $user->id],
+                [
+                    'sid' => null,
+                    'expires_at' => now()->addDays(30), // 登入使用者 30 天過期
+                ]
+            );
+        }
+
+        // 未登入則使用 Cookie 中的 cart_sid（匿名購物車）
         $sid = $request->cookie('cart_sid');
-        
+
         if (!$sid) {
-            // 如果沒有 sid，生成一個新的
             $sid = Str::uuid()->toString();
         }
-        
+
         return Cart::firstOrCreate(
             ['sid' => $sid],
             [
@@ -35,24 +46,24 @@ class CartService
 
     /**
      * 取得或建立會話 ID
-     * 
+     *
      * @param Request $request
      * @return string
      */
     public function getOrCreateSessionId(Request $request): string
     {
         $sid = $request->cookie('cart_sid');
-        
+
         if (!$sid) {
             $sid = Str::uuid()->toString();
         }
-        
+
         return $sid;
     }
 
     /**
      * 合併匿名購物車到使用者購物車
-     * 
+     *
      * @param Request $request
      * @param string $anonymousSid
      * @return array
