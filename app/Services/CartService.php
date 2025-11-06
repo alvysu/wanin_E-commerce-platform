@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Constants\AppConstants;
 use App\Models\Cart;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -18,18 +19,19 @@ class CartService
     public function getOrCreateCart(Request $request): Cart
     {
         // 若已登入，使用者購物車優先（以 user_id 辨識）
-        if ($user = $request->user()) {
+        $authenticatedUser = $request->user();
+        if ($authenticatedUser) {
             return Cart::firstOrCreate(
-                ['user_id' => $user->id],
+                ['user_id' => $authenticatedUser->id],
                 [
                     'sid' => null,
-                    'expires_at' => now()->addDays(30), // 登入使用者 30 天過期
+                    'expires_at' => now()->addDays(AppConstants::CART_USER_EXPIRY_DAYS),
                 ]
             );
         }
 
         // 未登入則使用 Cookie 中的 cart_sid（匿名購物車）
-        $sid = $request->cookie('cart_sid');
+        $sid = $request->cookie(AppConstants::CART_COOKIE_NAME);
 
         if (!$sid) {
             $sid = Str::uuid()->toString();
@@ -39,7 +41,7 @@ class CartService
             ['sid' => $sid],
             [
                 'user_id' => null,
-                'expires_at' => now()->addDays(7), // 匿名購物車 7 天過期
+                'expires_at' => now()->addDays(AppConstants::CART_ANONYMOUS_EXPIRY_DAYS),
             ]
         );
     }
@@ -52,7 +54,7 @@ class CartService
      */
     public function getOrCreateSessionId(Request $request): string
     {
-        $sid = $request->cookie('cart_sid');
+        $sid = $request->cookie(AppConstants::CART_COOKIE_NAME);
 
         if (!$sid) {
             $sid = Str::uuid()->toString();
@@ -70,9 +72,9 @@ class CartService
      */
     public function mergeAnonymousCartToUser(Request $request, string $anonymousSid): array
     {
-        $user = $request->user();
+        $authenticatedUser = $request->user();
         
-        if (!$user) {
+        if (!$authenticatedUser) {
             throw new \Exception('需要登入才能合併購物車');
         }
         
@@ -88,10 +90,10 @@ class CartService
 
         // 取得或建立使用者購物車
         $userCart = Cart::firstOrCreate(
-            ['user_id' => $user->id],
+            ['user_id' => $authenticatedUser->id],
             [
                 'sid' => null,
-                'expires_at' => now()->addDays(30), // 登入使用者 30 天過期
+                'expires_at' => now()->addDays(AppConstants::CART_USER_EXPIRY_DAYS),
             ]
         );
 

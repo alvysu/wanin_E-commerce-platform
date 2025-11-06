@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Constants\AppConstants;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -18,8 +19,11 @@ class ProductService
      * @param int $perPage 每頁筆數
      * @return LengthAwarePaginator
      */
-    public function getProducts(array $filters = [], int $perPage = 15): LengthAwarePaginator
+    public function getProducts(array $filters = [], int $perPage = null): LengthAwarePaginator
     {
+        // 使用預設值或傳入的值
+        $perPage = $perPage ?? AppConstants::PAGINATION_DEFAULT_PER_PAGE;
+        
         //建立一個「可連鎖的查詢建構器」物件，等於 select * from products 的起點，但還沒打 DB
         $query = Product::query();
 
@@ -88,15 +92,15 @@ class ProductService
             DB::commit();
 
             return $product;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('建立商品失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'data' => $data,
                 'seller_id' => $seller->id,
             ]);
-            throw $e;
+            throw $exception;
         }
     }
 
@@ -125,15 +129,15 @@ class ProductService
             DB::commit();
 
             return $product;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('更新商品失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'product_id' => $id,
                 'data' => $data,
             ]);
-            throw $e;
+            throw $exception;
         }
     }
 
@@ -155,14 +159,14 @@ class ProductService
             DB::commit();
 
             return true;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('刪除商品失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'product_id' => $id,
             ]);
-            throw $e;
+            throw $exception;
         }
     }
 
@@ -185,10 +189,10 @@ class ProductService
      *
      * @param int|string $sellerId
      * @param array $filters
-     * @param int $perPage
+     * @param int|null $perPage
      * @return LengthAwarePaginator
      */
-    public function getSellerProducts(int|string $sellerId, array $filters = [], int $perPage = 15): LengthAwarePaginator
+    public function getSellerProducts(int|string $sellerId, array $filters = [], int $perPage = null): LengthAwarePaginator
     {
         $filters['seller_id'] = $sellerId;
         return $this->getProducts($filters, $perPage);

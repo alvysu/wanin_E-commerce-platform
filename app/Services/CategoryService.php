@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Constants\AppConstants;
 use App\Models\Category;//在模型上定義好關聯 parent、children、products
 use Illuminate\Database\Eloquent\Collection;//宣告回傳型別用
 use Illuminate\Support\Facades\Cache;//做樹狀結構的快取
@@ -54,14 +55,14 @@ class CategoryService
             DB::commit();
 
             return $category;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('建立分類失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'data' => $data,
             ]);
-            throw $e;// ★把錯誤繼續拋出去，讓 Controller/全域 Handler 回應給前端
+            throw $exception;// ★把錯誤繼續拋出去，讓 Controller/全域 Handler 回應給前端
         }
     }
 
@@ -87,15 +88,15 @@ class CategoryService
             DB::commit();
 
             return $category->fresh();
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('更新分類失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'category_id' => $id,
                 'data' => $data,
             ]);
-            throw $e;
+            throw $exception;
         }
     }
 
@@ -132,24 +133,24 @@ class CategoryService
             DB::commit();
 
             return true;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
             Log::error('刪除分類失敗', [
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
                 'category_id' => $id,
             ]);
-            throw $e;
+            throw $exception;
         }
     }
 
     /**
-     * 取得分類樹狀結構（快取 600 秒）
+     * 取得分類樹狀結構（快取）
      * 使用迭代方式，只需一次資料庫查詢
      */
     public function getCategoryTree(): array
     {
-        return Cache::remember('categories_tree', 600, function () {
+        return Cache::remember('categories_tree', AppConstants::CACHE_CATEGORY_TREE_SECONDS, function () {
             // 一次查詢所有分類（不使用 with，減少 N+1 問題）
             $categories = Category::orderBy('parent_id')->orderBy('id')->get();
             return $this->buildTreeIterative($categories);

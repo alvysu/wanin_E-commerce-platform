@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Constants\AppConstants;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
@@ -68,13 +69,13 @@ class OrderService
 
                 return $createdOrders;
 
-            } catch (\Exception $e) {
+            } catch (\Exception $exception) {
                 Log::error('建立訂單失敗', [
                     'cart_id' => $cart->id,
-                    'error' => $e->getMessage(),
-                    'trace' => $e->getTraceAsString()
+                    'error' => $exception->getMessage(),
+                    'trace' => $exception->getTraceAsString()
                 ]);
-                throw $e;
+                throw $exception;
             }
         });
     }
@@ -289,7 +290,12 @@ class OrderService
 
         // 如果指定了分頁參數，使用分頁
         if (!empty($filters['limit'])) {
-            return $query->paginate($filters['limit'], ['*'], 'page', $filters['page'] ?? 1);
+            return $query->paginate(
+                $filters['limit'],
+                ['*'],
+                'page',
+                $filters['page'] ?? AppConstants::PAGINATION_DEFAULT_PAGE
+            );
         }
 
         return $query->get();
