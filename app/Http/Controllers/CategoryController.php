@@ -7,6 +7,7 @@ use App\Http\Requests\CategoryRequest;
 use App\Services\CategoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class CategoryController extends Controller
 {
@@ -36,11 +37,14 @@ class CategoryController extends Controller
                 'message' => '取得分類列表成功',
                 'data' => $categories,
             ], AppConstants::HTTP_OK);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得分類列表失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '取得分類列表失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -66,11 +70,16 @@ class CategoryController extends Controller
                 'message' => '分類建立成功',
                 'data' => $category,
             ], AppConstants::HTTP_CREATED);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('建立分類失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'data' => $request->validated(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '建立分類失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -96,16 +105,22 @@ class CategoryController extends Controller
                 'message' => '分類更新成功',
                 'data' => $category,
             ], AppConstants::HTTP_OK);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '分類不存在',
             ], AppConstants::HTTP_NOT_FOUND);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('更新分類失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'category_id' => $id,
+                'data' => $request->validated(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '更新分類失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -130,21 +145,27 @@ class CategoryController extends Controller
                 'success' => true,
                 'message' => '分類刪除成功',
             ], AppConstants::HTTP_OK);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '分類不存在',
             ], AppConstants::HTTP_NOT_FOUND);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('刪除分類失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'category_id' => $id,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => $exception->getMessage(),
             ], AppConstants::HTTP_BAD_REQUEST);
         }
     }
 
     /**
-     * 取得分類樹狀結構（選做，快取 600 秒）
+     * 取得分類樹狀結構（選做，快取）
      */
     public function tree(): JsonResponse
     {
@@ -156,11 +177,14 @@ class CategoryController extends Controller
                 'message' => '取得分類樹成功',
                 'data' => $tree,
             ], AppConstants::HTTP_OK);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得分類樹失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '取得分類樹失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Constants\AppConstants;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Services\CartService;
@@ -31,17 +32,17 @@ class OrderController extends Controller
     public function store(Request $request): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             
-            if (!$user) {
+            if (!$authenticatedUser) {
                 return response()->json([
                     'success' => false,
                     'message' => '需要登入才能建立訂單'
-                ], 401);
+                ], AppConstants::HTTP_UNAUTHORIZED);
             }
 
             // 取得使用者的購物車
-            $cart = Cart::where('user_id', $user->id)
+            $cart = Cart::where('user_id', $authenticatedUser->id)
                 ->with(['items.product.seller', 'items.product.inventory'])
                 ->first();
 
@@ -49,7 +50,7 @@ class OrderController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => '購物車為空，無法建立訂單'
-                ], 400);
+                ], AppConstants::HTTP_BAD_REQUEST);
             }
 
             // 建立訂單
@@ -75,19 +76,19 @@ class OrderController extends Controller
                     'orders' => $orderData,
                     'total_orders' => count($orderData)
                 ]
-            ], 201);
+            ], AppConstants::HTTP_CREATED);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('建立訂單失敗', [
-                'user_id' => $request->user()?->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
+                'user_id' => $authenticatedUser?->id,
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '建立訂單失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '建立訂單失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -101,13 +102,13 @@ class OrderController extends Controller
     public function index(Request $request): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             
-            if (!$user) {
+            if (!$authenticatedUser) {
                 return response()->json([
                     'success' => false,
                     'message' => '需要登入才能查看訂單'
-                ], 401);
+                ], AppConstants::HTTP_UNAUTHORIZED);
             }
 
             // 取得查詢參數
@@ -115,12 +116,12 @@ class OrderController extends Controller
             $sellerId = $request->get('seller_id');
             $dateFrom = $request->get('date_from');
             $dateTo = $request->get('date_to');
-            $limit = $request->get('limit', 20);
-            $page = $request->get('page', 1);
+            $limit = $request->get('limit', AppConstants::PAGINATION_DEFAULT_LIMIT);
+            $page = $request->get('page', AppConstants::PAGINATION_DEFAULT_PAGE);
 
             // 根據使用者角色決定查看方式
-            $role = $user->role ?? 'buyer';
-            $orders = $this->orderService->getUserOrders($user->id, $role, [
+            $role = $authenticatedUser->role ?? 'buyer';
+            $orders = $this->orderService->getUserOrders($authenticatedUser->id, $role, [
                 'status' => $status,
                 'seller_id' => $sellerId,
                 'date_from' => $dateFrom,
@@ -154,16 +155,17 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('取得訂單列表失敗', [
-                'user_id' => $request->user()?->id,
-                'error' => $e->getMessage()
+                'user_id' => $authenticatedUser?->id,
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '取得訂單列表失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '取得訂單列表失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -178,24 +180,24 @@ class OrderController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             
-            if (!$user) {
+            if (!$authenticatedUser) {
                 return response()->json([
                     'success' => false,
                     'message' => '需要登入才能查看訂單'
-                ], 401);
+                ], AppConstants::HTTP_UNAUTHORIZED);
             }
 
             // 根據使用者角色決定查看方式
-            $role = $user->role ?? 'buyer';
-            $order = $this->orderService->getOrderById($id, $user->id, $role);
+            $role = $authenticatedUser->role ?? 'buyer';
+            $order = $this->orderService->getOrderById($id, $authenticatedUser->id, $role);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在或無權限查看'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 格式化回傳資料
@@ -238,17 +240,18 @@ class OrderController extends Controller
                 'data' => $orderData
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('取得訂單詳情失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '取得訂單詳情失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '取得訂單詳情失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -263,26 +266,26 @@ class OrderController extends Controller
     public function pay(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            if (!$this->orderService->canUserPerformAction($order, $user, 'pay')) {
+            if (!$this->orderService->canUserPerformAction($order, $authenticatedUser, 'pay')) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限執行此操作'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             // 轉換狀態為 PAID
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'PAID', $user->id, '買家支付');
+            $updatedOrder = $this->orderService->changeOrderStatus($order, 'PAID', $authenticatedUser->id, '買家支付');
 
             return response()->json([
                 'success' => true,
@@ -294,17 +297,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('訂單支付失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單支付失敗：' . $e->getMessage()
-            ], 422);
+                'message' => '訂單支付失敗'
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 
@@ -319,26 +323,26 @@ class OrderController extends Controller
     public function ship(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            if (!$this->orderService->canUserPerformAction($order, $user, 'ship')) {
+            if (!$this->orderService->canUserPerformAction($order, $authenticatedUser, 'ship')) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限執行此操作'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             // 轉換狀態為 SHIPPED
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'SHIPPED', $user->id, '賣家發貨');
+            $updatedOrder = $this->orderService->changeOrderStatus($order, 'SHIPPED', $authenticatedUser->id, '賣家發貨');
 
             return response()->json([
                 'success' => true,
@@ -350,17 +354,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('訂單發貨失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單發貨失敗：' . $e->getMessage()
-            ], 422);
+                'message' => '訂單發貨失敗'
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 
@@ -375,26 +380,26 @@ class OrderController extends Controller
     public function complete(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            if (!$this->orderService->canUserPerformAction($order, $user, 'complete')) {
+            if (!$this->orderService->canUserPerformAction($order, $authenticatedUser, 'complete')) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限執行此操作'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             // 轉換狀態為 COMPLETED
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'COMPLETED', $user->id, '賣家確認完成');
+            $updatedOrder = $this->orderService->changeOrderStatus($order, 'COMPLETED', $authenticatedUser->id, '賣家確認完成');
 
             return response()->json([
                 'success' => true,
@@ -406,17 +411,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('訂單完成失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單完成失敗：' . $e->getMessage()
-            ], 422);
+                'message' => '訂單完成失敗'
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 
@@ -431,26 +437,26 @@ class OrderController extends Controller
     public function cancel(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            if (!$this->orderService->canUserPerformAction($order, $user, 'cancel')) {
+            if (!$this->orderService->canUserPerformAction($order, $authenticatedUser, 'cancel')) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限執行此操作'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             // 轉換狀態為 CANCELLED
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'CANCELLED', $user->id, '買家取消訂單');
+            $updatedOrder = $this->orderService->changeOrderStatus($order, 'CANCELLED', $authenticatedUser->id, '買家取消訂單');
 
             return response()->json([
                 'success' => true,
@@ -462,17 +468,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('訂單取消失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單取消失敗：' . $e->getMessage()
-            ], 422);
+                'message' => '訂單取消失敗'
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 
@@ -487,26 +494,26 @@ class OrderController extends Controller
     public function refund(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限（通常只有 admin 或賣家可以退款）
-            if (!$user->isAdmin() && !$user->isSeller()) {
+            if (!$authenticatedUser->isAdmin() && !$authenticatedUser->isSeller()) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限執行此操作'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             // 轉換狀態為 REFUNDED
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'REFUNDED', $user->id, '訂單退款');
+            $updatedOrder = $this->orderService->changeOrderStatus($order, 'REFUNDED', $authenticatedUser->id, '訂單退款');
 
             return response()->json([
                 'success' => true,
@@ -518,17 +525,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('訂單退款失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單退款失敗：' . $e->getMessage()
-            ], 422);
+                'message' => '訂單退款失敗'
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }
 
@@ -543,23 +551,23 @@ class OrderController extends Controller
     public function status(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            $role = $user->role ?? 'buyer';
-            if (!$this->orderService->getOrderById($id, $user->id, $role)) {
+            $role = $authenticatedUser->role ?? 'buyer';
+            if (!$this->orderService->getOrderById($id, $authenticatedUser->id, $role)) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限查看此訂單'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             return response()->json([
@@ -571,17 +579,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('取得訂單狀態失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '取得訂單狀態失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '取得訂單狀態失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -596,23 +605,23 @@ class OrderController extends Controller
     public function transitions(Request $request, int $id): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             $order = Order::find($id);
 
             if (!$order) {
                 return response()->json([
                     'success' => false,
                     'message' => '訂單不存在'
-                ], 404);
+                ], AppConstants::HTTP_NOT_FOUND);
             }
 
             // 檢查權限
-            $role = $user->role ?? 'buyer';
-            if (!$this->orderService->getOrderById($id, $user->id, $role)) {
+            $role = $authenticatedUser->role ?? 'buyer';
+            if (!$this->orderService->getOrderById($id, $authenticatedUser->id, $role)) {
                 return response()->json([
                     'success' => false,
                     'message' => '無權限查看此訂單'
-                ], 403);
+                ], AppConstants::HTTP_FORBIDDEN);
             }
 
             $transitions = $order->transitions()->with('user')->orderBy('created_at', 'desc')->get();
@@ -640,17 +649,18 @@ class OrderController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('取得訂單狀態歷史失敗', [
-                'user_id' => $request->user()?->id,
+                'user_id' => $authenticatedUser?->id,
                 'order_id' => $id,
-                'error' => $e->getMessage()
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '取得訂單狀態失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '取得訂單狀態歷史失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -664,16 +674,16 @@ class OrderController extends Controller
     public function stats(Request $request): JsonResponse
     {
         try {
-            $user = $request->user();
-            $role = $user->role ?? 'buyer';
+            $authenticatedUser = $request->user();
+            $role = $authenticatedUser->role ?? 'buyer';
 
             $baseQuery = Order::query();
 
             if ($role === 'buyer') {
-                $baseQuery->where('user_id', $user->id);
+                $baseQuery->where('user_id', $authenticatedUser->id);
             } elseif ($role === 'seller') {
-                $baseQuery->whereHas('items.product', function ($q) use ($user) {
-                    $q->where('seller_id', $user->id);
+                $baseQuery->whereHas('items.product', function ($q) use ($authenticatedUser) {
+                    $q->where('seller_id', $authenticatedUser->id);
                 });
             }
 
@@ -693,7 +703,7 @@ class OrderController extends Controller
 
             $recentOrders = (clone $baseQuery)
                 ->orderBy('created_at', 'desc')
-                ->limit(5)
+                ->limit(AppConstants::PAGINATION_STATS_LIMIT)
                 ->get(['order_no', 'status', 'total_amount', 'created_at']);
 
             $stats = [
@@ -708,16 +718,17 @@ class OrderController extends Controller
                 'data' => $stats
             ]);
 
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             Log::error('取得訂單統計失敗', [
-                'user_id' => $request->user()?->id,
-                'error' => $e->getMessage()
+                'user_id' => $authenticatedUser?->id,
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString()
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => '取得訂單統計失敗：' . $e->getMessage()
-            ], 500);
+                'message' => '取得訂單統計失敗'
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Constants\AppConstants;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
@@ -9,6 +10,8 @@ use App\Services\CartService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class CartController extends Controller
 {
@@ -61,17 +64,26 @@ class CartController extends Controller
                 ],
             ]);
 
-            // 匿名購物車才設定 cart_sid cookie（7天過期）
+            // 匿名購物車才設定 cart_sid cookie
             if (!is_null($cart->sid)) {
-                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                $response->cookie(
+                    AppConstants::CART_COOKIE_NAME,
+                    $cart->sid,
+                    AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                );
             }
 
             return $response;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => '取得購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '取得購物車失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -82,18 +94,26 @@ class CartController extends Controller
     public function store(Request $request): JsonResponse
     {
         // 角色限制：buyer、admin 允許購物；seller 禁止
-        if ($user = $request->user()) {
-            if ($user->isSeller() && !$user->isAdmin()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '賣家不可加入購物車',
-                ], 403);
-            }
+        $authenticatedUser = $request->user();
+        if ($authenticatedUser && $authenticatedUser->isSeller() && !$authenticatedUser->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => '賣家不可加入購物車',
+            ], AppConstants::HTTP_FORBIDDEN);
         }
-        $request->validate([
-            'product_id' => 'required|integer|exists:products,id',
-            'qty' => 'required|integer|min:1',
-        ]);
+
+        try {
+            $request->validate([
+                'product_id' => 'required|integer|exists:products,id',
+                'qty' => 'required|integer|min:' . AppConstants::CART_MIN_QUANTITY,
+            ]);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => '資料驗證失敗',
+                'errors' => $exception->errors(),
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         try {
             DB::beginTransaction();
@@ -101,37 +121,38 @@ class CartController extends Controller
             // 檢查商品庫存
             $product = Product::with('inventory')->findOrFail($request->product_id);
             $availableStock = $product->inventory->available_stock ?? 0;
+            $requestedQuantity = $request->qty;
 
-            if ($availableStock < $request->qty) {
+            if ($availableStock < $requestedQuantity) {
                 DB::rollBack();
                 return response()->json([
                     'success' => false,
                     'message' => "庫存不足，目前可用庫存：{$availableStock}",
-                ], 400);
+                ], AppConstants::HTTP_BAD_REQUEST);
             }
 
             $cart = $this->cartService->getOrCreateCart($request);
             
             // 檢查是否已存在相同商品，如果存在則更新數量，否則新增
-            $existingItem = $cart->items()->where('product_id', $request->product_id)->first();
+            $existingCartItem = $cart->items()->where('product_id', $request->product_id)->first();
             
-            if ($existingItem) {
-                $newQty = $existingItem->qty + $request->qty;
+            if ($existingCartItem) {
+                $newQuantity = $existingCartItem->qty + $requestedQuantity;
                 
-                if ($availableStock < $newQty) {
+                if ($availableStock < $newQuantity) {
                     DB::rollBack();
                     return response()->json([
                         'success' => false,
-                        'message' => "庫存不足，目前可用庫存：{$availableStock}，購物車中已有：{$existingItem->qty}",
-                    ], 400);
+                        'message' => "庫存不足，目前可用庫存：{$availableStock}，購物車中已有：{$existingCartItem->qty}",
+                    ], AppConstants::HTTP_BAD_REQUEST);
                 }
                 
-                $existingItem->update(['qty' => $newQty]);
-                $cartItem = $existingItem;
+                $existingCartItem->update(['qty' => $newQuantity]);
+                $cartItem = $existingCartItem;
             } else {
                 $cartItem = $cart->items()->create([
                     'product_id' => $request->product_id,
-                    'qty' => $request->qty,
+                    'qty' => $requestedQuantity,
                 ]);
             }
 
@@ -162,16 +183,33 @@ class CartController extends Controller
 
             // 匿名購物車才設定 cart_sid cookie
             if (!is_null($cart->sid)) {
-                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                $response->cookie(
+                    AppConstants::CART_COOKIE_NAME,
+                    $cart->sid,
+                    AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                );
             }
 
             return $response;
-        } catch (\Exception $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             DB::rollBack();
             return response()->json([
                 'success' => false,
-                'message' => '加入購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '商品不存在',
+            ], AppConstants::HTTP_NOT_FOUND);
+        } catch (\Exception $exception) {
+            DB::rollBack();
+            Log::error('加入購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $authenticatedUser?->id,
+                'product_id' => $request->product_id,
+                'qty' => $request->qty,
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => '加入購物車失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -182,25 +220,34 @@ class CartController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         // 角色限制：buyer、admin 允許購物；seller 禁止
-        if ($user = $request->user()) {
-            if ($user->isSeller() && !$user->isAdmin()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '賣家不可變更購物車',
-                ], 403);
-            }
+        $authenticatedUser = $request->user();
+        if ($authenticatedUser && $authenticatedUser->isSeller() && !$authenticatedUser->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => '賣家不可變更購物車',
+            ], AppConstants::HTTP_FORBIDDEN);
         }
-        $request->validate([
-            'qty' => 'required|integer|min:0',
-        ]);
+
+        try {
+            $request->validate([
+                'qty' => 'required|integer|min:' . AppConstants::CART_DELETE_QUANTITY,
+            ]);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => '資料驗證失敗',
+                'errors' => $exception->errors(),
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         try {
             DB::beginTransaction();
 
             $cart = $this->cartService->getOrCreateCart($request);
             $cartItem = $cart->items()->findOrFail($id);
+            $requestedQuantity = $request->qty;
 
-            if ($request->qty === 0) {
+            if ($requestedQuantity === AppConstants::CART_DELETE_QUANTITY) {
                 $cartItem->delete();
                 DB::commit();
                 
@@ -210,7 +257,11 @@ class CartController extends Controller
                 ]);
                 // 匿名購物車才設定 cart_sid cookie
                 if (!is_null($cart->sid)) {
-                    $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                    $response->cookie(
+                        AppConstants::CART_COOKIE_NAME,
+                        $cart->sid,
+                        AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                    );
                 }
                 return $response;
             }
@@ -219,15 +270,15 @@ class CartController extends Controller
             $product = Product::with('inventory')->findOrFail($cartItem->product_id);
             $availableStock = $product->inventory->available_stock ?? 0;
 
-            if ($availableStock < $request->qty) {
+            if ($availableStock < $requestedQuantity) {
                 DB::rollBack();
                 return response()->json([
                     'success' => false,
                     'message' => "庫存不足，目前可用庫存：{$availableStock}",
-                ], 400);
+                ], AppConstants::HTTP_BAD_REQUEST);
             }
 
-            $cartItem->update(['qty' => $request->qty]);
+            $cartItem->update(['qty' => $requestedQuantity]);
 
             DB::commit();
 
@@ -246,16 +297,33 @@ class CartController extends Controller
                 ],
             ]);
             if (!is_null($cart->sid)) {
-                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                $response->cookie(
+                    AppConstants::CART_COOKIE_NAME,
+                    $cart->sid,
+                    AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                );
             }
 
             return $response;
-        } catch (\Exception $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             DB::rollBack();
             return response()->json([
                 'success' => false,
-                'message' => '更新購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '購物車項目或商品不存在',
+            ], AppConstants::HTTP_NOT_FOUND);
+        } catch (\Exception $exception) {
+            DB::rollBack();
+            Log::error('更新購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $authenticatedUser?->id,
+                'cart_item_id' => $id,
+                'qty' => $request->qty,
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => '更新購物車失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -266,14 +334,14 @@ class CartController extends Controller
     public function destroy(Request $request, int $id): JsonResponse
     {
         // 角色限制：buyer、admin 允許購物；seller 禁止
-        if ($user = $request->user()) {
-            if ($user->isSeller() && !$user->isAdmin()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '賣家不可變更購物車',
-                ], 403);
-            }
+        $authenticatedUser = $request->user();
+        if ($authenticatedUser && $authenticatedUser->isSeller() && !$authenticatedUser->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => '賣家不可變更購物車',
+            ], AppConstants::HTTP_FORBIDDEN);
         }
+
         try {
             $cart = $this->cartService->getOrCreateCart($request);
             $cartItem = $cart->items()->findOrFail($id);
@@ -286,15 +354,30 @@ class CartController extends Controller
                 'message' => "商品「{$productName}」已從購物車移除",
             ]);
             if (!is_null($cart->sid)) {
-                $response->cookie('cart_sid', $cart->sid, 60*24*7);
+                $response->cookie(
+                    AppConstants::CART_COOKIE_NAME,
+                    $cart->sid,
+                    AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                );
             }
 
             return $response;
-        } catch (\Exception $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
-                'message' => '移除商品失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '購物車項目不存在',
+            ], AppConstants::HTTP_NOT_FOUND);
+        } catch (\Exception $exception) {
+            Log::error('移除購物車商品失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $authenticatedUser?->id,
+                'cart_item_id' => $id,
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => '移除商品失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -305,14 +388,14 @@ class CartController extends Controller
     public function clear(Request $request): JsonResponse
     {
         // 角色限制：buyer、admin 允許購物；seller 禁止
-        if ($user = $request->user()) {
-            if ($user->isSeller() && !$user->isAdmin()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '賣家不可變更購物車',
-                ], 403);
-            }
+        $authenticatedUser = $request->user();
+        if ($authenticatedUser && $authenticatedUser->isSeller() && !$authenticatedUser->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => '賣家不可變更購物車',
+            ], AppConstants::HTTP_FORBIDDEN);
         }
+
         try {
             $cart = $this->cartService->getOrCreateCart($request);
             $cart->items()->delete();
@@ -321,14 +404,25 @@ class CartController extends Controller
                 'success' => true,
                 'message' => '購物車已清空',
             ]);
-            $response->cookie('cart_sid', $cart->sid, 60*24*7);
+            if (!is_null($cart->sid)) {
+                $response->cookie(
+                    AppConstants::CART_COOKIE_NAME,
+                    $cart->sid,
+                    AppConstants::CART_COOKIE_EXPIRY_MINUTES
+                );
+            }
 
             return $response;
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('清空購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $authenticatedUser?->id,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => '清空購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '清空購物車失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -339,17 +433,17 @@ class CartController extends Controller
     public function userCart(Request $request): JsonResponse
     {
         try {
-            $user = $request->user();
+            $authenticatedUser = $request->user();
             
-            if (!$user) {
+            if (!$authenticatedUser) {
                 return response()->json([
                     'success' => false,
                     'message' => '需要登入才能查看購物車',
-                ], 401);
+                ], AppConstants::HTTP_UNAUTHORIZED);
             }
 
             // 取得使用者購物車
-            $userCart = Cart::where('user_id', $user->id)
+            $userCart = Cart::where('user_id', $authenticatedUser->id)
                 ->with(['items.product.category', 'items.product.inventory'])
                 ->first();
 
@@ -395,11 +489,16 @@ class CartController extends Controller
                     }),
                 ],
             ]);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得使用者購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $authenticatedUser?->id,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => '取得使用者購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '取得使用者購物車失敗',
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 
@@ -409,15 +508,23 @@ class CartController extends Controller
      */
     public function merge(Request $request): JsonResponse
     {
-        $request->validate([
-            'sid' => 'required|string',
-        ]);
+        try {
+            $request->validate([
+                'sid' => 'required|string',
+            ]);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => '資料驗證失敗',
+                'errors' => $exception->errors(),
+            ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         try {
             DB::beginTransaction();
-            $mergeResult = $this->cartService->mergeAnonymousCartToUser($request, $request->sid);
-            $userCart = $mergeResult['cart'];
-            $mergeResults = $mergeResult['merge_results'];
+            $mergeServiceResult = $this->cartService->mergeAnonymousCartToUser($request, $request->sid);
+            $userCart = $mergeServiceResult['cart'];
+            $mergeResults = $mergeServiceResult['merge_results'];
 
             $userCart->load(['items.product.category', 'items.product.inventory']);
 
@@ -449,12 +556,20 @@ class CartController extends Controller
                     'merge_results' => $mergeResults,
                 ],
             ]);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             DB::rollBack();
+            Log::error('合併購物車失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'anonymous_sid' => $request->sid,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => '合併購物車失敗：' . $e->getMessage(),
-            ], 500);
+                'message' => '合併購物車失敗：' . $exception->getMessage(),
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 }
+
+

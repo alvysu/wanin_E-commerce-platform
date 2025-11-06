@@ -9,6 +9,7 @@ use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 
 class ProductController extends Controller
 {
@@ -35,7 +36,7 @@ class ProductController extends Controller
                 'seller_id' => $request->input('seller_id'),
             ];
 
-            $perPage = $request->input('per_page', 15);
+            $perPage = $request->input('per_page', AppConstants::PAGINATION_DEFAULT_PER_PAGE);
             //dump($filters,$perPage);
             $products = $this->productService->getProducts($filters, $perPage);
             //dd($products);
@@ -51,11 +52,15 @@ class ProductController extends Controller
                     'total' => $products->total(),
                 ],
             ], AppConstants::HTTP_OK);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得商品列表失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'filters' => $filters,
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '取得商品列表失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -73,16 +78,20 @@ class ProductController extends Controller
                 'message' => '取得商品成功',
                 'data' => $product,
             ], AppConstants::HTTP_OK);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '商品不存在',
             ], AppConstants::HTTP_NOT_FOUND);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('取得商品失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'product_id' => $id,
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '取得商品失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -106,16 +115,21 @@ class ProductController extends Controller
                 'message' => '商品建立成功',
                 'data' => $product,
             ], AppConstants::HTTP_CREATED);
-        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+        } catch (\Illuminate\Auth\Access\AuthorizationException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '您沒有權限執行此操作',
             ], AppConstants::HTTP_FORBIDDEN);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('建立商品失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'data' => $request->validated(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '建立商品失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -138,21 +152,27 @@ class ProductController extends Controller
                 'message' => '商品更新成功',
                 'data' => $updatedProduct,
             ], AppConstants::HTTP_OK);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '商品不存在',
             ], AppConstants::HTTP_NOT_FOUND);
-        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+        } catch (\Illuminate\Auth\Access\AuthorizationException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '您沒有權限執行此操作',
             ], AppConstants::HTTP_FORBIDDEN);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('更新商品失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'user_id' => $request->user()?->id,
+                'product_id' => $id,
+                'data' => $request->validated(),
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '更新商品失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -174,21 +194,25 @@ class ProductController extends Controller
                 'success' => true,
                 'message' => '商品刪除成功',
             ], AppConstants::HTTP_OK);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '商品不存在',
             ], AppConstants::HTTP_NOT_FOUND);
-        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+        } catch (\Illuminate\Auth\Access\AuthorizationException $exception) {
             return response()->json([
                 'success' => false,
                 'message' => '您沒有權限執行此操作',
             ], AppConstants::HTTP_FORBIDDEN);
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
+            Log::error('刪除商品失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'product_id' => $id,
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => '刪除商品失敗',
-                'error' => $e->getMessage(),
             ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
         }
     }

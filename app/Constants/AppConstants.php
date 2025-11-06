@@ -19,6 +19,23 @@ class AppConstants
     const TOKEN_EXPIRY_DAYS = 30; // Token 未使用 30 天後過期
     const TOKEN_ABILITIES = ['*']; // 預設權限
 
+    // 購物車設定
+    const CART_COOKIE_NAME = 'cart_sid';
+    const CART_COOKIE_EXPIRY_MINUTES = 10080; // 7 天 = 60 * 24 * 7 分鐘
+    const CART_ANONYMOUS_EXPIRY_DAYS = 7; // 匿名購物車 7 天過期
+    const CART_USER_EXPIRY_DAYS = 30; // 登入使用者購物車 30 天過期
+    const CART_MIN_QUANTITY = 1; // 購物車商品最小數量
+    const CART_DELETE_QUANTITY = 0; // 數量為 0 表示刪除商品
+
+    // 分頁設定
+    const PAGINATION_DEFAULT_PER_PAGE = 15; // 預設每頁筆數
+    const PAGINATION_DEFAULT_LIMIT = 20; // 預設查詢限制
+    const PAGINATION_DEFAULT_PAGE = 1; // 預設頁碼
+    const PAGINATION_STATS_LIMIT = 5; // 統計資料限制筆數
+
+    // 快取設定
+    const CACHE_CATEGORY_TREE_SECONDS = 600; // 分類樹快取時間（秒）
+
     // 驗證規則 - 密碼
     const PASSWORD_MIN_LENGTH = 8;
     const PASSWORD_MAX_LENGTH = 255;
