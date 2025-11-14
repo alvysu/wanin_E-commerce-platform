@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Constants\AppConstants;
+use App\Jobs\CleanupExpiredCartsJob;
 use App\Models\Cart;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -177,19 +178,11 @@ class CartService
     /**
      * 清理過期的購物車
      * 
-     * @return int 清理的購物車數量
+     * @return void
      */
-    public function cleanupExpiredCarts(): int
+    public function cleanupExpiredCarts(): void
     {
-        $expiredCarts = Cart::where('expires_at', '<', now())->get();
-        $count = $expiredCarts->count();
-        
-        foreach ($expiredCarts as $cart) {
-            $cart->items()->delete();
-            $cart->delete();
-        }
-        
-        return $count;
+        CleanupExpiredCartsJob::dispatch();
     }
 
     /**

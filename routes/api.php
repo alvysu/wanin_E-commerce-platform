@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\TestController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
@@ -7,6 +8,8 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\CustomSanctumAuth;
 use Illuminate\Support\Facades\Route;
+
+Route::get('/test', [TestController::class, 'test']);
 
 /*
 |--------------------------------------------------------------------------

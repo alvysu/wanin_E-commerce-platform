@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Constants\AppConstants;
+use App\Jobs\HandleOrderStatusChanged;
+use App\Jobs\ProcessOrderCreated;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
@@ -38,8 +40,9 @@ class OrderService
         $groupedItems = $this->groupCartItemsBySeller($cart->items);
 
         $createdOrders = [];
+        $createdOrderIds = [];
 
-        return DB::transaction(function () use ($cart, $groupedItems, &$createdOrders) {
+        return DB::transaction(function () use ($cart, $groupedItems, &$createdOrders, &$createdOrderIds) {
             try {
                 // 鎖定購物車 with 寫法
                 // $lockedCart = Cart::with(['items.product.seller', 'items.product.inventory'])
@@ -62,10 +65,15 @@ class OrderService
                 foreach ($groupedItems as $sellerId => $items) {
                     $order = $this->createOrderForSeller($lockedCart, $sellerId, $items);
                     $createdOrders[] = $order;
+                    $createdOrderIds[] = $order->id;
                 }
 
                 // 清空購物車
                 $this->clearCart($lockedCart);
+
+                if (!empty($createdOrderIds)) {
+                    ProcessOrderCreated::dispatch($createdOrderIds, $lockedCart->user_id)->afterCommit();
+                }
 
                 return $createdOrders;
 
@@ -396,6 +404,14 @@ class OrderService
                 'by_user_id' => $userId,
                 'created_at' => now(),
             ]);
+
+            HandleOrderStatusChanged::dispatch(
+                $lockedOrder->id,
+                $currentStatus,
+                $newStatus,
+                $userId,
+                $reason
+            )->afterCommit();
 
             return $lockedOrder->fresh();
         });

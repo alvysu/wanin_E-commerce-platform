@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Constants\AppConstants;
+use App\Jobs\ClearCategoryTreeCache;
 use App\Models\Category;//在模型上定義好關聯 parent、children、products
 use Illuminate\Database\Eloquent\Collection;//宣告回傳型別用
 use Illuminate\Support\Facades\Cache;//做樹狀結構的快取
@@ -232,7 +233,7 @@ class CategoryService
      */
     private function clearTreeCache(): void
     {
-        Cache::forget('categories_tree');
+        ClearCategoryTreeCache::dispatch()->afterCommit();
     }
 }
 
