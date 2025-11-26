@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Constants\AppConstants;
 use App\Models\Product;
+use App\Models\ProductSku;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
@@ -83,11 +84,28 @@ class ProductService
         try {
             // 設定 seller_id
             $data['seller_id'] = $seller->id;
+            
+            // 提取庫存相關資料（如果提供）
+            $stockQty = $data['stock_qty'] ?? 0;
+            $safetyStock = $data['safety_stock'] ?? 0;
+            unset($data['stock_qty'], $data['safety_stock']);
+            
             //Product.php中$fillable 屬性宣告了哪些欄位可以透過 Product::create($data) 進行批量賦值。
             $product = Product::create($data);
 
+            // 自動建立預設 SKU
+            ProductSku::create([
+                'product_id' => $product->id,
+                'sku_code' => 'DEFAULT-' . $product->id . '-' . time(),
+                'price' => null, // 使用商品預設價格
+                'stock_qty' => $stockQty,
+                'safety_stock' => $safetyStock,
+                'is_default' => true,
+                'is_active' => true,
+            ]);
+
             // 載入關聯資料
-            $product->load(['category:id,name', 'seller:id,name,email']);
+            $product->load(['category:id,name', 'seller:id,name,email', 'defaultSku']);
 
             DB::commit();
 

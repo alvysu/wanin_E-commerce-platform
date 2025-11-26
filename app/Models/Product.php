@@ -45,11 +45,27 @@ class Product extends Model
 
 
     /**
-     * Get the inventory for the product.
+     * Get the SKUs for the product.
      */
-    public function inventory(): HasOne
+    public function skus(): HasMany
     {
-        return $this->hasOne(ProductInventory::class);
+        return $this->hasMany(ProductSku::class);
+    }
+
+    /**
+     * Get the default SKU for the product (無規格商品使用).
+     */
+    public function defaultSku(): HasOne
+    {
+        return $this->hasOne(ProductSku::class)->where('is_default', true);
+    }
+
+    /**
+     * Get the product options for the product.
+     */
+    public function options(): HasMany
+    {
+        return $this->hasMany(ProductOption::class)->orderBy('sort_order');
     }
 
     /**
@@ -66,5 +82,13 @@ class Product extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Check if product has options (有規格).
+     */
+    public function hasOptions(): bool
+    {
+        return $this->options()->exists();
     }
 }
