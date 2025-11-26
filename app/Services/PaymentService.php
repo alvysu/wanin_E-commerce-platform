@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\CheckMacVerificationException;
+use App\Exceptions\PaymentAmountMismatchException;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\PaymentLog;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Carbon\Carbon;
@@ -32,11 +35,31 @@ class PaymentService
                 'expired_at' => now()->addMinutes(30), // 30 分鐘後過期
             ]);
 
+            // 記錄支付建立
+            PaymentLog::createLog($payment, PaymentLog::ACTION_CREATE, [
+                'status' => PaymentLog::STATUS_SUCCESS,
+                'metadata' => [
+                    'order_id' => $order->id,
+                    'amount' => $order->total_amount,
+                    'payment_method' => $payment->payment_method,
+                    'gateway_order_no' => $payment->gateway_order_no,
+                ],
+            ]);
+
             // 準備支付參數
             $params = $this->preparePaymentParams($order, $payment, $options);
 
+            // 記錄 API 請求
+            PaymentLog::createLog($payment, PaymentLog::ACTION_API_REQUEST, [
+                'status' => PaymentLog::STATUS_PENDING,
+                'request_data' => $this->sanitizeRequestData($params),
+                'metadata' => [
+                    'endpoint' => config('services.payment_gateway.api_url') . '/api/Cashier/AioCheckOut',
+                ],
+            ]);
+
             // 調用第三方支付 API
-            $response = $this->callPaymentGateway($params);
+            $response = $this->callPaymentGateway($params, $payment);
 
             // 更新支付記錄
             $payment->update([
@@ -56,6 +79,18 @@ class PaymentService
             return $payment->fresh();
 
         } catch (\Exception $e) {
+            // 如果有 payment 物件，記錄錯誤日誌
+            if (isset($payment)) {
+                PaymentLog::createLog($payment, PaymentLog::ACTION_ERROR, [
+                    'status' => PaymentLog::STATUS_FAILED,
+                    'error_message' => $e->getMessage(),
+                    'error_trace' => $e->getTraceAsString(),
+                    'metadata' => [
+                        'order_id' => $order->id,
+                    ],
+                ]);
+            }
+
             Log::error('Failed to create payment.', [
                 'order_id' => $order->id,
                 'error' => $e->getMessage(),
@@ -135,10 +170,11 @@ class PaymentService
      * 調用第三方支付 API
      * 
      * @param array $params
+     * @param Payment|null $payment
      * @return array
      * @throws \Exception
      */
-    private function callPaymentGateway(array $params): array
+    private function callPaymentGateway(array $params, ?Payment $payment = null): array
     {
         $apiUrl = config('services.payment_gateway.api_url');
         $endpoint = $apiUrl . '/api/Cashier/AioCheckOut';
@@ -178,10 +214,30 @@ class PaymentService
             $data = $response->json();
 
             if (empty($data['transaction_url'])) {
+                // 記錄錯誤回應
+                if ($payment) {
+                    PaymentLog::createLog($payment, PaymentLog::ACTION_API_RESPONSE, [
+                        'status' => PaymentLog::STATUS_FAILED,
+                        'response_data' => $data,
+                        'error_message' => '支付 API 回應格式錯誤：缺少 transaction_url',
+                    ]);
+                }
+
                 Log::error('Payment gateway response missing transaction_url', [
                     'response_data' => $data,
                 ]);
                 throw new \Exception('支付 API 回應格式錯誤：缺少 transaction_url');
+            }
+
+            // 記錄成功回應
+            if ($payment) {
+                PaymentLog::createLog($payment, PaymentLog::ACTION_API_RESPONSE, [
+                    'status' => PaymentLog::STATUS_SUCCESS,
+                    'response_data' => $data,
+                    'metadata' => [
+                        'transaction_url' => $data['transaction_url'] ?? null,
+                    ],
+                ]);
             }
 
             Log::info('Payment gateway API call successful', [
@@ -191,12 +247,36 @@ class PaymentService
             return $data;
 
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            // 記錄連接錯誤
+            if ($payment) {
+                PaymentLog::createLog($payment, PaymentLog::ACTION_ERROR, [
+                    'status' => PaymentLog::STATUS_FAILED,
+                    'error_message' => '支付 API 網路連接失敗：' . $e->getMessage(),
+                    'error_trace' => $e->getTraceAsString(),
+                    'metadata' => [
+                        'endpoint' => $endpoint,
+                    ],
+                ]);
+            }
+
             Log::error('Payment gateway connection failed', [
                 'error' => $e->getMessage(),
                 'endpoint' => $endpoint,
             ]);
             throw new \Exception('支付 API 網路連接失敗：' . $e->getMessage());
         } catch (\Illuminate\Http\Client\RequestException $e) {
+            // 記錄請求錯誤
+            if ($payment) {
+                PaymentLog::createLog($payment, PaymentLog::ACTION_ERROR, [
+                    'status' => PaymentLog::STATUS_FAILED,
+                    'error_message' => '支付 API 網路請求失敗：' . $e->getMessage(),
+                    'error_trace' => $e->getTraceAsString(),
+                    'metadata' => [
+                        'endpoint' => $endpoint,
+                    ],
+                ]);
+            }
+
             Log::error('Payment gateway request failed', [
                 'error' => $e->getMessage(),
                 'endpoint' => $endpoint,
@@ -343,6 +423,8 @@ class PaymentService
             };
 
             if ($payment->status !== $newStatus) {
+                $oldStatus = $payment->status;
+
                 $payment->update([
                     'status' => $newStatus,
                     'paid_at' => $tradeStatus === 200 ? now() : null,
@@ -352,12 +434,33 @@ class PaymentService
                     ]),
                 ]);
 
+                // 記錄狀態變更
+                PaymentLog::createLog($payment, PaymentLog::ACTION_STATUS_CHANGE, [
+                    'status' => PaymentLog::STATUS_SUCCESS,
+                    'old_status' => $oldStatus,
+                    'new_status' => $newStatus,
+                    'metadata' => [
+                        'trade_status' => $tradeStatus,
+                        'gateway_order' => $gatewayOrder,
+                        'synced_at' => now()->toISOString(),
+                    ],
+                ]);
+
                 Log::info('Payment status synced.', [
                     'payment_id' => $payment->id,
-                    'old_status' => $payment->status,
+                    'old_status' => $oldStatus,
                     'new_status' => $newStatus,
                 ]);
             }
+
+            // 記錄同步操作
+            PaymentLog::createLog($payment, PaymentLog::ACTION_SYNC, [
+                'status' => PaymentLog::STATUS_SUCCESS,
+                'response_data' => $gatewayOrder,
+                'metadata' => [
+                    'trade_status' => $tradeStatus,
+                ],
+            ]);
 
             return $payment->fresh();
 
@@ -380,8 +483,14 @@ class PaymentService
     public function handlePaymentNotification(array $payload): Payment
     {
         // 驗證檢查碼
-        if (!$this->verifyCheckMac($payload)) {
-            throw new \Exception('檢查碼驗證失敗');
+        $checkMacResult = $this->verifyCheckMac($payload);
+        if (!$checkMacResult['valid']) {
+            // 拋出自定義異常，包含詳細的驗證信息
+            throw new CheckMacVerificationException(
+                '檢查碼驗證失敗',
+                $checkMacResult['details'],
+                $checkMacResult['calculated']
+            );
         }
 
         // 查找支付記錄
@@ -391,19 +500,50 @@ class PaymentService
             throw new \Exception('找不到對應的支付記錄');
         }
 
+        // 記錄 Webhook 接收（在找到 payment 後才記錄）
+        $webhookLog = PaymentLog::createLog($payment, PaymentLog::ACTION_WEBHOOK, [
+            'status' => PaymentLog::STATUS_PENDING,
+            'request_data' => $payload,
+            'source' => PaymentLog::SOURCE_WEBHOOK,
+        ]);
+
         // 檢查金額是否一致
-        if ((int) $payment->amount != $payload['amount']) {
+        // 注意：金流商可能以「分」為單位，需要轉換
+        // 資料庫存的是「元」（decimal），Webhook 傳的是「分」（integer）
+        $expectedAmountInCents = (int) round($payment->amount * 100); // 轉換為分
+        $receivedAmount = (int) $payload['amount'];
+        
+        if ($expectedAmountInCents != $receivedAmount) {
+            $webhookLog->update([
+                'status' => PaymentLog::STATUS_FAILED,
+                'error_message' => '支付金額不一致',
+                'metadata' => [
+                    'expected_amount_yuan' => $payment->amount,
+                    'expected_amount_cents' => $expectedAmountInCents,
+                    'received_amount' => $receivedAmount,
+                ],
+            ]);
+
             Log::warning('Payment amount mismatch.', [
                 'payment_id' => $payment->id,
-                'expected' => $payment->amount,
-                'received' => $payload['amount'],
+                'expected_amount_yuan' => $payment->amount,
+                'expected_amount_cents' => $expectedAmountInCents,
+                'received_amount' => $receivedAmount,
             ]);
-            throw new \Exception('支付金額不一致');
+            
+            // 拋出自定義異常，包含正確金額信息
+            throw new PaymentAmountMismatchException(
+                '支付金額不一致',
+                $expectedAmountInCents,
+                $receivedAmount,
+                $payment->amount
+            );
         }
 
         // 更新支付狀態
         $isSuccess = (int) $payload['rtn_code'] === 1;
         $newStatus = $isSuccess ? 'paid' : 'failed';
+        $oldStatus = $payment->status;
 
         $payment->update([
             'status' => $newStatus,
@@ -414,6 +554,32 @@ class PaymentService
                 'payment_date' => $payload['payment_date'],
                 'trade_date' => $payload['trade_date'],
             ]),
+        ]);
+
+        // 記錄狀態變更
+        if ($oldStatus !== $newStatus) {
+            PaymentLog::createLog($payment, PaymentLog::ACTION_STATUS_CHANGE, [
+                'status' => PaymentLog::STATUS_SUCCESS,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'metadata' => [
+                    'rtn_code' => $payload['rtn_code'],
+                    'rtn_msg' => $payload['rtn_msg'],
+                    'payment_date' => $payload['payment_date'],
+                    'trade_date' => $payload['trade_date'],
+                ],
+                'source' => PaymentLog::SOURCE_WEBHOOK,
+            ]);
+        }
+
+        // 更新 webhook log 狀態
+        $webhookLog->update([
+            'status' => PaymentLog::STATUS_SUCCESS,
+            'response_data' => [
+                'rtn_code' => $payload['rtn_code'],
+                'rtn_msg' => $payload['rtn_msg'],
+                'payment_status' => $newStatus,
+            ],
         ]);
 
         // 如果支付成功，更新訂單狀態
@@ -443,14 +609,59 @@ class PaymentService
      * 驗證檢查碼
      * 
      * @param array $payload
-     * @return bool
+     * @return array ['valid' => bool, 'calculated' => string, 'incoming' => string, 'details' => array]
      */
-    private function verifyCheckMac(array $payload): bool
+    private function verifyCheckMac(array $payload): array
     {
         $calculated = CheckMacService::generateCheckMacValue($payload);
-        $incoming = strtoupper((string) $payload['check_mac_value']);
+        $incoming = strtoupper((string) ($payload['check_mac_value'] ?? ''));
 
-        return hash_equals($calculated, $incoming);
+        $isValid = hash_equals($calculated, $incoming);
+
+        // 準備詳細信息用於調試
+        $details = [
+            'calculated_check_mac_value' => $calculated,
+            'incoming_check_mac_value' => $incoming,
+            'match' => $isValid,
+        ];
+
+        // 如果驗證失敗，提供更多調試信息
+        if (!$isValid) {
+            // 記錄用於計算的參數（不包含敏感信息）
+            $paramsForCalculation = $payload;
+            unset($paramsForCalculation['check_mac_value']);
+            ksort($paramsForCalculation);
+            
+            $details['calculation_params'] = $paramsForCalculation;
+            $details['params_count'] = count($paramsForCalculation);
+            $details['hash_key_length'] = strlen(config('services.payment_gateway.hash_key', ''));
+            $details['hash_iv_length'] = strlen(config('services.payment_gateway.hash_iv', ''));
+        }
+
+        return [
+            'valid' => $isValid,
+            'calculated' => $calculated,
+            'incoming' => $incoming,
+            'details' => $details,
+        ];
+    }
+
+    /**
+     * 清理請求資料，移除敏感資訊
+     * 
+     * @param array $data
+     * @return array
+     */
+    private function sanitizeRequestData(array $data): array
+    {
+        // 複製資料以避免修改原始資料
+        $sanitized = $data;
+
+        // 移除或遮蔽敏感資訊（如果需要）
+        // 目前保留所有資料，因為 check_mac_value 需要完整資料才能驗證
+        // 如果未來需要隱藏某些欄位，可以在這裡處理
+
+        return $sanitized;
     }
 }
 

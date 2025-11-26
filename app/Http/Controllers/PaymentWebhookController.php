@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\CheckMacVerificationException;
+use App\Exceptions\PaymentAmountMismatchException;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,6 +70,55 @@ class PaymentWebhookController extends Controller
             return response()->json([
                 'received' => true,
             ]);
+
+        } catch (CheckMacVerificationException $e) {
+            // 檢查碼驗證失敗，回傳正確的完整 body 內容
+            Log::error('Payment webhook check mac verification failed.', [
+                'merchant_trade_no' => $payload['merchant_trade_no'] ?? null,
+                'error' => $e->getMessage(),
+                'correct_check_mac_value' => $e->correctCheckMacValue,
+            ]);
+
+            // 構建正確的 body 內容
+            $correctBody = $payload;
+            $correctBody['check_mac_value'] = $e->correctCheckMacValue;
+
+            $responseData = [
+                'received' => false,
+                'error' => $e->getMessage(),
+                'incoming_check_mac_value' => $e->checkMacDetails['incoming_check_mac_value'] ?? null,
+                'correct_check_mac_value' => $e->correctCheckMacValue,
+                'correct_body' => $correctBody,
+            ];
+
+            // 發生錯誤也要回傳，避免金流商重複通知
+            return response()->json($responseData, 500);
+
+        } catch (PaymentAmountMismatchException $e) {
+            // 金額不一致錯誤，回傳正確的 body
+            Log::error('Payment webhook amount mismatch.', [
+                'merchant_trade_no' => $payload['merchant_trade_no'] ?? null,
+                'error' => $e->getMessage(),
+                'expected_amount' => $e->expectedAmount,
+                'received_amount' => $e->receivedAmount,
+            ]);
+
+            // 構建正確的 body 內容（使用正確的金額）
+            $correctBody = $payload;
+            $correctBody['amount'] = $e->expectedAmount;
+            // 重新計算檢查碼
+            $correctBody['check_mac_value'] = \App\Services\CheckMacService::generateCheckMacValue($correctBody);
+
+            $responseData = [
+                'received' => false,
+                'error' => $e->getMessage(),
+                'expected_amount' => $e->expectedAmount,
+                'received_amount' => $e->receivedAmount,
+                'expected_amount_yuan' => $e->paymentAmount,
+                'correct_body' => $correctBody,
+            ];
+
+            return response()->json($responseData, 500);
 
         } catch (\Exception $e) {
             Log::error('Payment webhook processing failed.', [

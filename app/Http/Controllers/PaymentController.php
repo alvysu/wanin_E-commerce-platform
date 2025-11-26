@@ -162,6 +162,23 @@ class PaymentController extends Controller
                 ], 403);
             }
 
+            // 如果狀態是 pending 且建立時間超過 1 分鐘，自動同步狀態
+            // 這樣可以確保查詢時獲得最新狀態
+            if ($payment->status === 'pending' && $payment->created_at->diffInMinutes(now()) > 1) {
+                try {
+                    $payment = $this->paymentService->syncPaymentStatus($payment);
+                } catch (\Exception $e) {
+                    // 同步失敗不影響查詢，只記錄日誌
+                    Log::warning('Auto sync payment status failed during query.', [
+                        'payment_id' => $paymentId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            // 重新載入以確保取得最新狀態
+            $payment = $payment->fresh();
+
             return response()->json([
                 'success' => true,
                 'data' => [
