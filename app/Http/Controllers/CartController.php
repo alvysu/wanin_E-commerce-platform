@@ -31,7 +31,7 @@ class CartController extends Controller
         try {
             $cart = $this->cartService->getOrCreateCart($request);
 
-            $cart->load(['items.product.category', 'items.product.inventory']);
+            $cart->load(['items.product.category', 'items.product.defaultSku']);
 
             $response = response()->json([
                 'success' => true,
@@ -53,7 +53,7 @@ class CartController extends Controller
                             'product_image' => $item->product->image,
                             'category_name' => $item->product->category->name ?? null,
                             'qty' => $item->qty,
-                            'available_stock' => $item->product->inventory->available_stock ?? 0,
+                            'available_stock' => $item->product->defaultSku->available_stock ?? 0,
                             'subtotal' => $item->product->price * $item->qty,
                         ];
                     }),
@@ -119,8 +119,8 @@ class CartController extends Controller
             DB::beginTransaction();
 
             // 檢查商品庫存
-            $product = Product::with('inventory')->findOrFail($request->product_id);
-            $availableStock = $product->inventory->available_stock ?? 0;
+            $product = Product::with('defaultSku')->findOrFail($request->product_id);
+            $availableStock = $product->defaultSku->available_stock ?? 0;
             $requestedQuantity = $request->qty;
 
             if ($availableStock < $requestedQuantity) {
@@ -156,7 +156,7 @@ class CartController extends Controller
                 ]);
             }
 
-            $cart->load(['items.product.category', 'items.product.inventory']);
+            $cart->load(['items.product.category', 'items.product.defaultSku']);
 
             DB::commit();
 
@@ -267,8 +267,8 @@ class CartController extends Controller
             }
 
             // 檢查庫存
-            $product = Product::with('inventory')->findOrFail($cartItem->product_id);
-            $availableStock = $product->inventory->available_stock ?? 0;
+            $product = Product::with('defaultSku')->findOrFail($cartItem->product_id);
+            $availableStock = $product->defaultSku->available_stock ?? 0;
 
             if ($availableStock < $requestedQuantity) {
                 DB::rollBack();
@@ -444,7 +444,7 @@ class CartController extends Controller
 
             // 取得使用者購物車
             $userCart = Cart::where('user_id', $authenticatedUser->id)
-                ->with(['items.product.category', 'items.product.inventory'])
+                ->with(['items.product.category', 'items.product.defaultSku'])
                 ->first();
 
             if (!$userCart) {
@@ -479,7 +479,7 @@ class CartController extends Controller
                             'product_image' => $item->product->image,
                             'category_name' => $item->product->category->name ?? null,
                             'qty' => $item->qty,
-                            'available_stock' => $item->product->inventory->available_stock ?? 0,
+                            'available_stock' => $item->product->defaultSku->available_stock ?? 0,
                             'subtotal' => $item->product->price * $item->qty,
                         ];
                     }),
@@ -526,7 +526,7 @@ class CartController extends Controller
             $userCart = $mergeServiceResult['cart'];
             $mergeResults = $mergeServiceResult['merge_results'];
 
-            $userCart->load(['items.product.category', 'items.product.inventory']);
+            $userCart->load(['items.product.category', 'items.product.defaultSku']);
 
             DB::commit();
 

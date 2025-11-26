@@ -82,7 +82,7 @@ class CartService
         // 取得匿名購物車
         $anonymousCart = Cart::where('sid', $anonymousSid)
             ->whereNull('user_id')
-            ->with('items.product.inventory')
+            ->with('items.product.defaultSku')
             ->first();
         
         if (!$anonymousCart || $anonymousCart->items->isEmpty()) {
@@ -110,7 +110,7 @@ class CartService
 
             if ($existingItem) {
                 // 檢查庫存是否足夠
-                $availableStock = $anonymousItem->product->inventory->available_stock ?? 0;
+                $availableStock = $anonymousItem->product->defaultSku->available_stock ?? 0;
                 $newQty = $existingItem->qty + $anonymousItem->qty;
                 
                 // \Log::info("商品 {$anonymousItem->product->name} 合併檢查", [
@@ -134,7 +134,7 @@ class CartService
                 }
             } else {
                 // 檢查庫存是否足夠
-                $availableStock = $anonymousItem->product->inventory->available_stock ?? 0;
+                $availableStock = $anonymousItem->product->defaultSku->available_stock ?? 0;
                 
                 // \Log::info("商品 {$anonymousItem->product->name} 新增檢查", [
                 //     'anonymous_qty' => $anonymousItem->qty,

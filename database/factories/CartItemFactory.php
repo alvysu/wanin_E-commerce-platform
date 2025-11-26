@@ -21,7 +21,7 @@ class CartItemFactory extends Factory
         return [
             'cart_id' => Cart::factory(),
             'product_id' => Product::factory(),
-            'qty' => fake()->randomInt(1, 3),
+            'qty' => fake()->numberBetween(1, 3),
         ];
     }
 }
