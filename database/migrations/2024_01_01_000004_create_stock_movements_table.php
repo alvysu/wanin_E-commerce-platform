@@ -18,7 +18,7 @@ return new class extends Migration
             $table->string('type', 16);
             $table->string('ref_type', 32)->nullable();
             $table->unsignedBigInteger('ref_id')->nullable();
-            $table->timestamp('created_at');
+            $table->timestamp('created_at')->useCurrent();
             
             $table->foreign('product_id')->references('id')->on('products')->onDelete('restrict');
             $table->index('product_id');
