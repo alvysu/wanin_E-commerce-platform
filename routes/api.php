@@ -6,10 +6,15 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Middleware\CustomSanctumAuth;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/test', [TestController::class, 'test']);
+
+Route::post('/payment/webhook', [PaymentWebhookController::class, 'handle'])
+    ->name('api.payment.webhook');
 
 /*
 |--------------------------------------------------------------------------
@@ -206,5 +211,38 @@ Route::middleware(CustomSanctumAuth::class)->prefix('orders')->group(function ()
     Route::post('/{id}/refund', [OrderController::class, 'refund'])
         ->whereNumber('id')
         ->name('api.orders.refund');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Payment Routes（支付路由）
+|--------------------------------------------------------------------------
+| 支付功能需要認證，用於處理第三方金流整合
+*/
+
+Route::middleware(CustomSanctumAuth::class)->prefix('payments')->group(function () {
+    // 為訂單建立支付
+    Route::post('/orders/{orderId}', [PaymentController::class, 'createPayment'])
+        ->whereNumber('orderId')
+        ->name('api.payments.create');
+    
+    // 查詢支付狀態
+    Route::get('/{paymentId}', [PaymentController::class, 'getPaymentStatus'])
+        ->whereNumber('paymentId')
+        ->name('api.payments.status');
+    
+    // 同步支付狀態（從金流商查詢）
+    Route::post('/{paymentId}/sync', [PaymentController::class, 'syncPaymentStatus'])
+        ->whereNumber('paymentId')
+        ->name('api.payments.sync');
+    
+    // 查詢訂單的所有支付記錄
+    Route::get('/orders/{orderId}/all', [PaymentController::class, 'getOrderPayments'])
+        ->whereNumber('orderId')
+        ->name('api.payments.order.all');
+    
+    // 查詢金流訂單列表（管理員功能）
+    Route::get('/gateway/query', [PaymentController::class, 'queryGatewayOrders'])
+        ->name('api.payments.gateway.query');
 });
 

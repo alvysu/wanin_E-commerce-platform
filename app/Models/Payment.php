@@ -14,10 +14,25 @@ class Payment extends Model
         'order_id',
         'amount',
         'status',
+        'payment_method',
+        'payment_gateway',
+        'transaction_id',
+        'gateway_order_no',
+        'payment_url',
+        'callback_data',
+        'refund_amount',
+        'paid_at',
+        'expired_at',
+        'metadata',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
+        'refund_amount' => 'decimal:2',
+        'callback_data' => 'array',
+        'metadata' => 'array',
+        'paid_at' => 'datetime',
+        'expired_at' => 'datetime',
     ];
 
     /**
