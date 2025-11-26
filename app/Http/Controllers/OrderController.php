@@ -43,7 +43,7 @@ class OrderController extends Controller
 
             // 取得使用者的購物車
             $cart = Cart::where('user_id', $authenticatedUser->id)
-                ->with(['items.product.seller', 'items.product.inventory'])
+                ->with(['items.product.seller', 'items.product.defaultSku'])
                 ->first();
 
             if (!$cart || $cart->items->isEmpty()) {

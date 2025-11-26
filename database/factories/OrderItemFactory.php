@@ -19,7 +19,7 @@ class OrderItemFactory extends Factory
     public function definition(): array
     {
         $unitPrice = fake()->randomFloat(2, 50, 2000);
-        $qty = fake()->randomInt(1, 4);
+        $qty = fake()->numberBetween(1, 4);
         $lineTotal = bcmul($unitPrice, $qty, 2);
 
         return [

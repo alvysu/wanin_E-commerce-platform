@@ -11,7 +11,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusTransition;
 use App\Models\Product;
-use App\Models\ProductInventory;
+use App\Models\ProductSku;
 use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +56,7 @@ class OrderService
                 }
 
                 // 對已存在的模型載入關係，一次性載入所有關聯，避免 N+1
-                $lockedCart->load(['items.product.seller', 'items.product.inventory']);
+                $lockedCart->load(['items.product.seller', 'items.product.defaultSku', 'items.product.skus']);
 
                 // 驗證庫存
                 $this->validateStock($lockedCart->items);
@@ -120,14 +120,21 @@ class OrderService
     {
         foreach ($cartItems as $item) {
             $product = $item->product;
-            $inventory = $product->inventory;
             
-            if (!$inventory) {
-                throw new \Exception("商品 {$product->name} 沒有庫存資訊");
+            // 取得 SKU（如果有 product_sku_id 則使用該 SKU，否則使用預設 SKU）
+            $sku = null;
+            if ($item->product_sku_id) {
+                $sku = ProductSku::find($item->product_sku_id);
+            } else {
+                $sku = $product->defaultSku;
+            }
+            
+            if (!$sku) {
+                throw new \Exception("商品 {$product->name} 沒有 SKU 資訊");
             }
 
-            if ($inventory->available_stock < $item->qty) {
-                throw new \Exception("商品 {$product->name} 庫存不足，需要 {$item->qty} 件，但只有 {$inventory->available_stock} 件");
+            if ($sku->available_stock < $item->qty) {
+                throw new \Exception("商品 {$product->name} (SKU: {$sku->sku_code}) 庫存不足，需要 {$item->qty} 件，但只有 {$sku->available_stock} 件");
             }
         }
     }
@@ -154,7 +161,18 @@ class OrderService
             // 建立訂單項目（不扣庫存，等支付時才扣）
             foreach ($items as $cartItem) {
                 $product = $cartItem->product;//會撈到整個 products 資料表的記錄
-                $unitPrice = $product->price;
+                
+                // 取得 SKU（如果有 product_sku_id 則使用該 SKU，否則使用預設 SKU）
+                $sku = $cartItem->product_sku_id 
+                    ? ProductSku::find($cartItem->product_sku_id)
+                    : $product->defaultSku;
+                
+                if (!$sku) {
+                    throw new \Exception("商品 {$product->name} 沒有 SKU 資訊");
+                }
+                
+                // 使用 SKU 價格或商品預設價格
+                $unitPrice = $sku->effective_price;
                 $qty = $cartItem->qty;
                 $lineTotal = bcmul($unitPrice, $qty, 2);
 
@@ -162,6 +180,7 @@ class OrderService
                 OrderItem::create([
                     'order_id' => $order->id,
                     'product_id' => $product->id,
+                    'product_sku_id' => $sku->id,
                     'product_name' => $product->name,
                     'unit_price' => $unitPrice,
                     'qty' => $qty,
@@ -181,32 +200,36 @@ class OrderService
     /**
      * 扣庫存
      * 
-     * @param Product $product
-     * @param int $qty
+     * @param OrderItem $orderItem
      * @param int|null $orderId
      */
-    private function deductStock(Product $product, int $qty, ?int $orderId = null): void
+    private function deductStock(OrderItem $orderItem, ?int $orderId = null): void
     {
-        $inventory = $product->inventory;
+        $product = $orderItem->product;
+        $sku = $orderItem->productSku ?? $product->defaultSku;
         
-        // 使用 SELECT ... FOR UPDATE 鎖定庫存記錄
-        $lockedInventory = ProductInventory::lockForUpdate()->find($inventory->id);
-        if (!$lockedInventory) {
-            throw new \Exception("商品 {$product->name} 庫存記錄不存在");
+        if (!$sku) {
+            throw new \Exception("商品 {$product->name} 沒有 SKU 資訊");
+        }
+        
+        // 使用 SELECT ... FOR UPDATE 鎖定 SKU 記錄
+        $lockedSku = ProductSku::lockForUpdate()->find($sku->id);
+        if (!$lockedSku) {
+            throw new \Exception("商品 {$product->name} SKU 記錄不存在");
         }
 
         // 檢查庫存是否足夠
-        if ($lockedInventory->available_stock < $qty) {
-            throw new \Exception("商品 {$product->name} 庫存不足，需要 {$qty} 件，但只有 {$lockedInventory->available_stock} 件");
+        if ($lockedSku->available_stock < $orderItem->qty) {
+            throw new \Exception("商品 {$product->name} (SKU: {$lockedSku->sku_code}) 庫存不足，需要 {$orderItem->qty} 件，但只有 {$lockedSku->available_stock} 件");
         }
 
         // 更新庫存
-        $lockedInventory->decreaseStock($qty);
+        $lockedSku->decreaseStock($orderItem->qty);
 
         // 記錄庫存異動
         StockMovement::create([
             'product_id' => $product->id,
-            'delta' => -$qty, // 負數表示出庫
+            'delta' => -$orderItem->qty, // 負數表示出庫
             'type' => 'out',
             'ref_type' => 'order',
             'ref_id' => $orderId,
@@ -216,27 +239,31 @@ class OrderService
     /**
      * 還庫存
      * 
-     * @param Product $product
-     * @param int $qty
+     * @param OrderItem $orderItem
      * @param int|null $orderId
      */
-    private function restoreStock(Product $product, int $qty, ?int $orderId = null): void
+    private function restoreStock(OrderItem $orderItem, ?int $orderId = null): void
     {
-        $inventory = $product->inventory;
+        $product = $orderItem->product;
+        $sku = $orderItem->productSku ?? $product->defaultSku;
         
-        // 使用 SELECT ... FOR UPDATE 鎖定庫存記錄
-        $lockedInventory = ProductInventory::lockForUpdate()->find($inventory->id);
-        if (!$lockedInventory) {
-            throw new \Exception("商品 {$product->name} 庫存記錄不存在");
+        if (!$sku) {
+            throw new \Exception("商品 {$product->name} 沒有 SKU 資訊");
+        }
+        
+        // 使用 SELECT ... FOR UPDATE 鎖定 SKU 記錄
+        $lockedSku = ProductSku::lockForUpdate()->find($sku->id);
+        if (!$lockedSku) {
+            throw new \Exception("商品 {$product->name} SKU 記錄不存在");
         }
 
         // 增加庫存
-        $lockedInventory->increaseStock($qty);
+        $lockedSku->increaseStock($orderItem->qty);
 
         // 記錄庫存異動
         StockMovement::create([
             'product_id' => $product->id,
-            'delta' => $qty, // 正數表示入庫
+            'delta' => $orderItem->qty, // 正數表示入庫
             'type' => 'in',
             'ref_type' => 'order',
             'ref_id' => $orderId,
@@ -429,24 +456,27 @@ class OrderService
     {
         $order->load('items.product');
 
+        // 載入訂單項目的 SKU 關聯
+        $order->load('items.productSku');
+
         // PAID 狀態時扣庫存
         if ($toStatus === 'PAID' && $fromStatus === 'PENDING') {
             foreach ($order->items as $item) {
-                $this->deductStock($item->product, $item->qty, $order->id);
+                $this->deductStock($item, $order->id);
             }
         }
 
         // 取消時還庫存（只有已支付的訂單取消才需要還庫存）
         if ($toStatus === 'CANCELLED' && $fromStatus === 'PAID') {
             foreach ($order->items as $item) {
-                $this->restoreStock($item->product, $item->qty, $order->id);
+                $this->restoreStock($item, $order->id);
             }
         }
 
         // 退款時還庫存
         if ($toStatus === 'REFUNDED' && $fromStatus === 'PAID') {
             foreach ($order->items as $item) {
-                $this->restoreStock($item->product, $item->qty, $order->id);
+                $this->restoreStock($item, $order->id);
             }
         }
     }
