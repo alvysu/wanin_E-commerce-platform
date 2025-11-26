@@ -18,6 +18,10 @@ class CartSeeder extends Seeder
         $users = User::all();
         $products = Product::all();
 
+        if ($products->isEmpty()) {
+            return;
+        }
+
         // 為 40% 的使用者建立購物車
         $usersWithCarts = $users->random(ceil($users->count() * 0.4));
         
@@ -28,11 +32,13 @@ class CartSeeder extends Seeder
 
             // 每個購物車有 1-5 個商品
             $itemCount = fake()->numberBetween(1, 5);
-            for ($i = 0; $i < $itemCount; $i++) {
+            $selectedProducts = $products->random(min($itemCount, $products->count()))->values();
+
+            foreach ($selectedProducts as $product) {
                 CartItem::factory()
                     ->state([
                         'cart_id' => $cart->id,
-                        'product_id' => $products->random()->id,
+                        'product_id' => $product->id,
                     ])
                     ->create();
             }
@@ -44,11 +50,13 @@ class CartSeeder extends Seeder
 
             // 每個匿名購物車有 1-3 個商品
             $itemCount = fake()->numberBetween(1, 3);
-            for ($j = 0; $j < $itemCount; $j++) {
+            $selectedProducts = $products->random(min($itemCount, $products->count()))->values();
+
+            foreach ($selectedProducts as $product) {
                 CartItem::factory()
                     ->state([
                         'cart_id' => $cart->id,
-                        'product_id' => $products->random()->id,
+                        'product_id' => $product->id,
                     ])
                     ->create();
             }

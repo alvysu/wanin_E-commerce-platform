@@ -7,7 +7,7 @@ use App\Models\OrderItem;
 use App\Models\OrderStatusTransition;
 use App\Models\Payment;
 use App\Models\Product;
-use App\Models\ProductInventory;
+use App\Models\ProductSku;
 use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -62,14 +62,22 @@ class OrderSeeder extends Seeder
 
             for ($i = 0; $i < $itemCount; $i++) {
                 $product = $products->random();
+                
+                // 取得商品的預設 SKU
+                $sku = $product->defaultSku;
+                if (!$sku) {
+                    continue; // 跳過沒有 SKU 的商品
+                }
+                
                 $qty = fake()->numberBetween(1, 3);
-                $unitPrice = $product->price;
+                $unitPrice = $sku->effective_price;
                 $lineTotal = bcmul($unitPrice, $qty, 2);
 
                 $orderItem = OrderItem::factory()
                     ->state([
                         'order_id' => $order->id,
                         'product_id' => $product->id,
+                        'product_sku_id' => $sku->id,
                         'product_name' => $product->name,
                         'unit_price' => $unitPrice,
                         'qty' => $qty,
@@ -178,11 +186,21 @@ class OrderSeeder extends Seeder
 
         // 處理庫存
         foreach ($orderItems as $item) {
-            $inventory = ProductInventory::where('product_id', $item->product_id)->lockForUpdate()->first();
+            // 取得 SKU（從 order_item 的 product_sku_id 或使用預設 SKU）
+            $product = \App\Models\Product::find($item->product_id);
+            $sku = $item->product_sku_id 
+                ? \App\Models\ProductSku::find($item->product_sku_id)
+                : $product->defaultSku;
+            
+            if (!$sku) {
+                continue; // 跳過沒有 SKU 的商品
+            }
+            
+            $sku = \App\Models\ProductSku::where('id', $sku->id)->lockForUpdate()->first();
             
             if ($hasBeenPaid) {
                 // 扣庫存
-                $inventory->decreaseStock($item->qty);
+                $sku->decreaseStock($item->qty);
 
                 StockMovement::factory()
                     ->state([
@@ -197,7 +215,7 @@ class OrderSeeder extends Seeder
 
             if ($isCancelledOrRefunded && $hasBeenPaid) {
                 // 還庫存
-                $inventory->increaseStock($item->qty);
+                $sku->increaseStock($item->qty);
 
                 StockMovement::factory()
                     ->state([

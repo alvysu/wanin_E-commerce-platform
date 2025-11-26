@@ -14,7 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             UserSeeder::class,
             CategorySeeder::class,
-            ProductSeeder::class, // ProductSeeder 會自動建立 ProductInventory
+            ProductSeeder::class, // ProductSeeder 會自動建立 ProductSku（預設 SKU）
             CartSeeder::class,
             OrderSeeder::class,
         ]);

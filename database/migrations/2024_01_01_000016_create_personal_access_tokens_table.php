@@ -13,7 +13,8 @@ return new class extends Migration
     {
         Schema::create('personal_access_tokens', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('user_id'); // 直接對應 users.id
+            $table->string('tokenable_type'); // 多態關係：模型類型
+            $table->unsignedBigInteger('tokenable_id'); // 多態關係：模型 ID
             $table->string('name');
             $table->string('token', 64)->unique();
             $table->text('abilities')->nullable();
@@ -21,9 +22,8 @@ return new class extends Migration
             $table->timestamp('expires_at')->nullable();
             $table->timestamps();
             
-            // 建立外鍵約束
-            $table->foreign('user_id')->references('id')->on('users')->onDelete('cascade');
-            $table->index('user_id');
+            // 建立多態關係索引
+            $table->index(['tokenable_type', 'tokenable_id']);
         });
     }
 
