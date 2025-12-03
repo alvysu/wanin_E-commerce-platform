@@ -79,4 +79,12 @@ class Order extends Model
     {
         return $this->hasMany(OrderStatusTransition::class);
     }
+
+    /**
+     * Get the refunds for the order.
+     */
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(Refund::class);
+    }
 }

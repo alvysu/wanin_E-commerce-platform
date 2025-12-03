@@ -13,6 +13,10 @@ use Carbon\Carbon;
 
 class PaymentService
 {
+    public function __construct(protected PaymentRedisCacheService $paymentCache)
+    {
+    }
+
     /**
      * 建立支付訂單（調用第三方支付 API）
      * 
@@ -34,6 +38,9 @@ class PaymentService
                 'gateway_order_no' => $this->generateGatewayOrderNo($order),
                 'expired_at' => now()->addMinutes(30), // 30 分鐘後過期
             ]);
+
+            // 將 pending 狀態暫存到 Redis，方便快速查詢與併發控制
+            $this->paymentCache->rememberPending($payment);
 
             // 記錄支付建立
             PaymentLog::createLog($payment, PaymentLog::ACTION_CREATE, [
@@ -298,24 +305,32 @@ class PaymentService
         $endpoint = $apiUrl . '/api/list';
 
         try {
+            // 如果指定了 merchant_trade_no，使用單筆查詢模式（只包含必要參數）
+            // 否則使用列表查詢模式（包含時間範圍）
+            $isSingleOrderQuery = !empty($filters['merchant_trade_no']);
+            
             $params = [
                 'merchant_id' => (int) config('services.payment_gateway.merchant_id'),
-                'begin_at' => $filters['begin_at'] ?? now()->subDays(7)->format('Y/m/d H:i:s'),
-                'end_at' => $filters['end_at'] ?? now()->format('Y/m/d H:i:s'),
             ];
 
-            // 可選參數
-            if (!empty($filters['limit'])) {
-                $params['limit'] = (int) $filters['limit'];
-            }
-            if (!empty($filters['offset'])) {
-                $params['offset'] = (int) $filters['offset'];
-            }
-            if (isset($filters['is_successful'])) {
-                $params['is_successful'] = (int) $filters['is_successful'];
-            }
-            if (!empty($filters['merchant_trade_no'])) {
+            if ($isSingleOrderQuery) {
+                // 單筆查詢：只需要 merchant_id 和 merchant_trade_no
                 $params['merchant_trade_no'] = $filters['merchant_trade_no'];
+            } else {
+                // 列表查詢：需要時間範圍
+                $params['begin_at'] = $filters['begin_at'] ?? now()->subDays(7)->format('Y/m/d H:i:s');
+                $params['end_at'] = $filters['end_at'] ?? now()->format('Y/m/d H:i:s');
+                
+                // 可選參數
+                if (!empty($filters['limit'])) {
+                    $params['limit'] = (int) $filters['limit'];
+                }
+                if (!empty($filters['offset'])) {
+                    $params['offset'] = (int) $filters['offset'];
+                }
+                if (isset($filters['is_successful'])) {
+                    $params['is_successful'] = (int) $filters['is_successful'];
+                }
             }
 
             // 產生檢查碼（某些支付網關的查詢 API 可能不需要）
@@ -323,16 +338,29 @@ class PaymentService
             $params['check_mac_value'] = CheckMacService::generateCheckMacValue($params);
 
             // 記錄請求資訊（包含生成的 check_mac_value）
-            Log::info('Querying payment gateway orders', [
+            $logData = [
                 'endpoint' => $endpoint,
                 'merchant_id' => $params['merchant_id'],
-                'merchant_trade_no' => $params['merchant_trade_no'] ?? null,
-                'time_range' => [
+                'query_type' => $isSingleOrderQuery ? 'single' : 'list',
+                'check_mac_value' => $params['check_mac_value'],
+            ];
+            
+            if ($isSingleOrderQuery) {
+                $logData['merchant_trade_no'] = $params['merchant_trade_no'];
+            } else {
+                $logData['time_range'] = [
                     'begin' => $params['begin_at'],
                     'end' => $params['end_at'],
-                ],
-                'check_mac_value' => $params['check_mac_value'],
-            ]);
+                ];
+                if (isset($params['limit'])) {
+                    $logData['limit'] = $params['limit'];
+                }
+                if (isset($params['offset'])) {
+                    $logData['offset'] = $params['offset'];
+                }
+            }
+            
+            Log::info('Querying payment gateway orders', $logData);
 
             // 嘗試使用 POST 方法發送（某些支付網關的查詢 API 使用 POST）
             $response = Http::timeout(30)
@@ -348,18 +376,64 @@ class PaymentService
 
             if (!$response->successful()) {
                 $errorBody = $response->body();
+                $statusCode = $response->status();
+                
                 Log::error('Payment gateway list API error', [
-                    'status' => $response->status(),
+                    'status' => $statusCode,
+                    'endpoint' => $endpoint,
                     'body' => $errorBody,
                 ]);
-                throw new \Exception('查詢支付訂單失敗：API 回應錯誤（HTTP ' . $response->status() . '）');
+                
+                // 針對 404 錯誤提供更詳細的說明
+                if ($statusCode === 404) {
+                    throw new \Exception(
+                        '查詢支付訂單失敗：金流商的查詢 API 端點不存在（HTTP 404）。' .
+                        '請確認金流商是否有提供查詢訂單列表的功能，或聯繫金流商確認正確的 API 端點。' .
+                        '目前使用的端點：' . $endpoint
+                    );
+                }
+                
+                throw new \Exception('查詢支付訂單失敗：API 回應錯誤（HTTP ' . $statusCode . '）');
             }
 
             $result = $response->json();
 
-            Log::info('Payment gateway list query successful', [
+            // 如果是單筆查詢，回應可能是直接的訂單資料，而不是包裹在 list 中
+            // 需要將其標準化為列表格式，以便統一處理
+            if (!isset($result['list'])) {
+                // 如果回應中沒有 list 欄位，可能是單筆查詢的回應
+                // 檢查是否有訂單相關欄位（如 merchant_trade_no, rtn_code 等）
+                if (isset($result['merchant_trade_no']) || isset($result['rtn_code'])) {
+                    // 將單筆回應包裝成列表格式
+                    $result = [
+                        'count' => 1,
+                        'list' => [$result],
+                    ];
+                } else {
+                    // 如果格式不正確，嘗試其他可能的格式
+                    Log::warning('Unexpected payment gateway response format', [
+                        'response_keys' => array_keys($result),
+                        'response' => $result,
+                    ]);
+                    // 假設回應本身就是列表
+                    if (is_array($result) && !empty($result)) {
+                        $result = [
+                            'count' => count($result),
+                            'list' => $result,
+                        ];
+                    } else {
+                        $result = [
+                            'count' => 0,
+                            'list' => [],
+                        ];
+                    }
+                }
+            }
+
+            Log::info('Payment gateway query successful', [
                 'count' => $result['count'] ?? 0,
                 'list_items' => count($result['list'] ?? []),
+                'is_single_query' => $isSingleOrderQuery,
             ]);
 
             return $result;
@@ -397,11 +471,9 @@ class PaymentService
     public function syncPaymentStatus(Payment $payment): Payment
     {
         try {
+            // 只使用 merchant_trade_no 查詢單筆訂單，不包含時間範圍
             $result = $this->queryPaymentOrders([
                 'merchant_trade_no' => $payment->gateway_order_no,
-                'begin_at' => $payment->created_at->format('Y/m/d H:i:s'),
-                'end_at' => now()->format('Y/m/d H:i:s'),
-                'limit' => 1,
             ]);
 
             if (empty($result['list']) || count($result['list']) === 0) {
@@ -413,24 +485,62 @@ class PaymentService
             }
 
             $gatewayOrder = $result['list'][0];
-            $tradeStatus = (int) $gatewayOrder['trade_status'];
+            
+            // 支援兩種狀態格式：
+            // 1. rtn_code (如 Webhook 格式): 1 = 成功, 其他 = 失敗
+            // 2. trade_status (如列表查詢格式): 200 = 完成, 900 = 失敗, 其他 = 處理中
+            $isSuccess = false;
+            $tradeStatus = null;
+            
+            if (isset($gatewayOrder['rtn_code'])) {
+                // 使用 rtn_code 判斷（與 Webhook 格式一致）
+                $isSuccess = (int) $gatewayOrder['rtn_code'] === 1;
+                $tradeStatus = $gatewayOrder['rtn_code'];
+            } elseif (isset($gatewayOrder['trade_status'])) {
+                // 使用 trade_status 判斷
+                $tradeStatusValue = (int) $gatewayOrder['trade_status'];
+                $isSuccess = $tradeStatusValue === 200;
+                $tradeStatus = $tradeStatusValue;
+            } else {
+                Log::warning('Payment gateway response missing status field', [
+                    'payment_id' => $payment->id,
+                    'gateway_order' => $gatewayOrder,
+                ]);
+                // 如果沒有狀態欄位，保持原狀態
+                return $payment;
+            }
 
-            // 根據金流狀態更新本地狀態
-            $newStatus = match ($tradeStatus) {
-                200 => 'paid',    // 完成交易
-                900 => 'failed',  // 交易失敗
-                default => 'pending', // 交易中
-            };
+            // 根據狀態判斷結果更新本地狀態
+            $newStatus = $isSuccess ? 'paid' : ($tradeStatus === 900 ? 'failed' : 'pending');
 
             if ($payment->status !== $newStatus) {
                 $oldStatus = $payment->status;
 
+                // 處理支付時間（支援多種格式）
+                $paidAt = null;
+                if ($isSuccess) {
+                    if (isset($gatewayOrder['payment_date'])) {
+                        try {
+                            $paidAt = Carbon::createFromFormat('Y/m/d H:i:s', $gatewayOrder['payment_date']);
+                        } catch (\Exception $e) {
+                            Log::warning('Failed to parse payment_date', [
+                                'payment_date' => $gatewayOrder['payment_date'] ?? null,
+                                'error' => $e->getMessage(),
+                            ]);
+                            $paidAt = now();
+                        }
+                    } else {
+                        $paidAt = now();
+                    }
+                }
+
                 $payment->update([
                     'status' => $newStatus,
-                    'paid_at' => $tradeStatus === 200 ? now() : null,
+                    'paid_at' => $paidAt,
                     'metadata' => array_merge($payment->metadata ?? [], [
                         'gateway_sync' => $gatewayOrder,
                         'synced_at' => now()->toISOString(),
+                        'sync_status_source' => isset($gatewayOrder['rtn_code']) ? 'rtn_code' : 'trade_status',
                     ]),
                 ]);
 
@@ -441,6 +551,9 @@ class PaymentService
                     'new_status' => $newStatus,
                     'metadata' => [
                         'trade_status' => $tradeStatus,
+                        'rtn_code' => $gatewayOrder['rtn_code'] ?? null,
+                        'rtn_msg' => $gatewayOrder['rtn_msg'] ?? null,
+                        'is_success' => $isSuccess,
                         'gateway_order' => $gatewayOrder,
                         'synced_at' => now()->toISOString(),
                     ],
@@ -459,16 +572,35 @@ class PaymentService
                 'response_data' => $gatewayOrder,
                 'metadata' => [
                     'trade_status' => $tradeStatus,
+                    'rtn_code' => $gatewayOrder['rtn_code'] ?? null,
+                    'rtn_msg' => $gatewayOrder['rtn_msg'] ?? null,
+                    'is_success' => $isSuccess,
                 ],
             ]);
 
             return $payment->fresh();
 
         } catch (\Exception $e) {
+            // 記錄詳細錯誤資訊
+            $errorMessage = $e->getMessage();
+            $is404Error = str_contains($errorMessage, '404') || str_contains($errorMessage, '端點不存在');
+            
             Log::error('Failed to sync payment status.', [
                 'payment_id' => $payment->id,
-                'error' => $e->getMessage(),
+                'gateway_order_no' => $payment->gateway_order_no,
+                'error' => $errorMessage,
+                'is_404_error' => $is404Error,
             ]);
+            
+            // 記錄同步失敗日誌
+            PaymentLog::createLog($payment, PaymentLog::ACTION_SYNC, [
+                'status' => PaymentLog::STATUS_FAILED,
+                'error_message' => $errorMessage,
+                'metadata' => [
+                    'error_type' => $is404Error ? 'api_endpoint_not_found' : 'sync_failed',
+                ],
+            ]);
+            
             throw $e;
         }
     }
@@ -493,116 +625,148 @@ class PaymentService
             );
         }
 
-        // 查找支付記錄
-        $payment = Payment::where('gateway_order_no', $payload['merchant_trade_no'])->first();
+        $gatewayOrderNo = $payload['merchant_trade_no'];
+        $simulateLockContention = filter_var(
+            data_get($payload, 'simulate_lock'),
+            FILTER_VALIDATE_BOOLEAN,
+            FILTER_NULL_ON_FAILURE
+        ) ?? false;
 
-        if (!$payment) {
-            throw new \Exception('找不到對應的支付記錄');
+        $lockToken = $this->paymentCache->acquireProcessingLock($gatewayOrderNo, 30);
+
+        if (!$lockToken || $simulateLockContention) {
+            Log::info('Payment notification is already being processed.', [
+                'gateway_order_no' => $gatewayOrderNo,
+                'simulate_lock' => $simulateLockContention,
+            ]);
+
+            return $this->resolveExistingPayment($gatewayOrderNo);
         }
 
-        // 記錄 Webhook 接收（在找到 payment 後才記錄）
-        $webhookLog = PaymentLog::createLog($payment, PaymentLog::ACTION_WEBHOOK, [
-            'status' => PaymentLog::STATUS_PENDING,
-            'request_data' => $payload,
-            'source' => PaymentLog::SOURCE_WEBHOOK,
-        ]);
+        try {
+            // 查找支付記錄
+            $payment = Payment::where('gateway_order_no', $gatewayOrderNo)->first();
 
-        // 檢查金額是否一致
-        // 注意：金流商可能以「分」為單位，需要轉換
-        // 資料庫存的是「元」（decimal），Webhook 傳的是「分」（integer）
-        $expectedAmountInCents = (int) round($payment->amount * 100); // 轉換為分
-        $receivedAmount = (int) $payload['amount'];
-        
-        if ($expectedAmountInCents != $receivedAmount) {
-            $webhookLog->update([
-                'status' => PaymentLog::STATUS_FAILED,
-                'error_message' => '支付金額不一致',
-                'metadata' => [
+            if (!$payment) {
+                // 找不到資料，清理 pending 暫存避免卡住
+                $this->paymentCache->clearPending($gatewayOrderNo);
+                throw new \Exception('找不到對應的支付記錄');
+            }
+
+        // 記錄 Webhook 接收（在找到 payment 後才記錄）
+            $webhookLog = PaymentLog::createLog($payment, PaymentLog::ACTION_WEBHOOK, [
+                'status' => PaymentLog::STATUS_PENDING,
+                'request_data' => $payload,
+                'source' => PaymentLog::SOURCE_WEBHOOK,
+            ]);
+
+            // 檢查金額是否一致
+            // 注意：金流商可能以「分」為單位，需要轉換
+            // 資料庫存的是「元」（decimal），Webhook 傳的是「分」（integer）
+            $expectedAmountInCents = (int) round($payment->amount * 100); // 轉換為分
+            $receivedAmount = (int) $payload['amount'];
+            
+            if ($expectedAmountInCents != $receivedAmount) {
+                $webhookLog->update([
+                    'status' => PaymentLog::STATUS_FAILED,
+                    'error_message' => '支付金額不一致',
+                    'metadata' => [
+                        'expected_amount_yuan' => $payment->amount,
+                        'expected_amount_cents' => $expectedAmountInCents,
+                        'received_amount' => $receivedAmount,
+                    ],
+                ]);
+
+                Log::warning('Payment amount mismatch.', [
+                    'payment_id' => $payment->id,
                     'expected_amount_yuan' => $payment->amount,
                     'expected_amount_cents' => $expectedAmountInCents,
                     'received_amount' => $receivedAmount,
-                ],
-            ]);
+                ]);
+                
+                // 拋出自定義異常，包含正確金額信息
+                throw new PaymentAmountMismatchException(
+                    '支付金額不一致',
+                    $expectedAmountInCents,
+                    $receivedAmount,
+                    $payment->amount
+                );
+            }
 
-            Log::warning('Payment amount mismatch.', [
-                'payment_id' => $payment->id,
-                'expected_amount_yuan' => $payment->amount,
-                'expected_amount_cents' => $expectedAmountInCents,
-                'received_amount' => $receivedAmount,
-            ]);
-            
-            // 拋出自定義異常，包含正確金額信息
-            throw new PaymentAmountMismatchException(
-                '支付金額不一致',
-                $expectedAmountInCents,
-                $receivedAmount,
-                $payment->amount
-            );
-        }
+            // 更新支付狀態
+            $isSuccess = (int) $payload['rtn_code'] === 1;
+            $newStatus = $isSuccess ? 'paid' : 'failed';
+            $oldStatus = $payment->status;
 
-        // 更新支付狀態
-        $isSuccess = (int) $payload['rtn_code'] === 1;
-        $newStatus = $isSuccess ? 'paid' : 'failed';
-        $oldStatus = $payment->status;
-
-        $payment->update([
-            'status' => $newStatus,
-            'paid_at' => $isSuccess ? Carbon::createFromFormat('Y/m/d H:i:s', $payload['payment_date']) : null,
-            'callback_data' => $payload,
-            'metadata' => array_merge($payment->metadata ?? [], [
-                'rtn_msg' => $payload['rtn_msg'],
-                'payment_date' => $payload['payment_date'],
-                'trade_date' => $payload['trade_date'],
-            ]),
-        ]);
-
-        // 記錄狀態變更
-        if ($oldStatus !== $newStatus) {
-            PaymentLog::createLog($payment, PaymentLog::ACTION_STATUS_CHANGE, [
-                'status' => PaymentLog::STATUS_SUCCESS,
-                'old_status' => $oldStatus,
-                'new_status' => $newStatus,
-                'metadata' => [
-                    'rtn_code' => $payload['rtn_code'],
+            $payment->update([
+                'status' => $newStatus,
+                'paid_at' => $isSuccess ? Carbon::createFromFormat('Y/m/d H:i:s', $payload['payment_date']) : null,
+                'callback_data' => $payload,
+                'metadata' => array_merge($payment->metadata ?? [], [
                     'rtn_msg' => $payload['rtn_msg'],
                     'payment_date' => $payload['payment_date'],
                     'trade_date' => $payload['trade_date'],
-                ],
-                'source' => PaymentLog::SOURCE_WEBHOOK,
+                ]),
             ]);
-        }
 
-        // 更新 webhook log 狀態
-        $webhookLog->update([
-            'status' => PaymentLog::STATUS_SUCCESS,
-            'response_data' => [
+            // 記錄狀態變更
+            if ($oldStatus !== $newStatus) {
+                PaymentLog::createLog($payment, PaymentLog::ACTION_STATUS_CHANGE, [
+                    'status' => PaymentLog::STATUS_SUCCESS,
+                    'old_status' => $oldStatus,
+                    'new_status' => $newStatus,
+                    'metadata' => [
+                        'rtn_code' => $payload['rtn_code'],
+                        'rtn_msg' => $payload['rtn_msg'],
+                        'payment_date' => $payload['payment_date'],
+                        'trade_date' => $payload['trade_date'],
+                    ],
+                    'source' => PaymentLog::SOURCE_WEBHOOK,
+                ]);
+            }
+
+            // 更新 webhook log 狀態
+            $webhookLog->update([
+                'status' => PaymentLog::STATUS_SUCCESS,
+                'response_data' => [
+                    'rtn_code' => $payload['rtn_code'],
+                    'rtn_msg' => $payload['rtn_msg'],
+                    'payment_status' => $newStatus,
+                ],
+            ]);
+
+            // 如果支付成功，更新訂單狀態
+            if ($isSuccess) {
+                $order = $payment->order;
+                if ($order && $order->status === 'pending') {
+                    app(OrderService::class)->changeOrderStatus(
+                        $order,
+                        'paid',
+                        $order->user_id,
+                        '支付完成'
+                    );
+                }
+            }
+
+            Log::info('Payment notification processed.', [
+                'payment_id' => $payment->id,
+                'status' => $newStatus,
                 'rtn_code' => $payload['rtn_code'],
                 'rtn_msg' => $payload['rtn_msg'],
-                'payment_status' => $newStatus,
-            ],
-        ]);
+            ]);
 
-        // 如果支付成功，更新訂單狀態
-        if ($isSuccess) {
-            $order = $payment->order;
-            if ($order && $order->status === 'pending') {
-                app(OrderService::class)->changeOrderStatus(
-                    $order,
-                    'paid',
-                    $order->user_id,
-                    '支付完成'
-                );
-            }
+            $processedPayment = $payment->fresh();
+
+            // 成功後清除 pending 暫存並記錄結果，供後續冪等查詢
+            $this->paymentCache->clearPending($gatewayOrderNo);
+            $this->paymentCache->rememberProcessed($processedPayment, [
+                'rtn_code' => $payload['rtn_code'],
+            ]);
+
+            return $processedPayment;
+        } finally {
+            $this->paymentCache->releaseProcessingLock($gatewayOrderNo, $lockToken);
         }
-
-        Log::info('Payment notification processed.', [
-            'payment_id' => $payment->id,
-            'status' => $newStatus,
-            'rtn_code' => $payload['rtn_code'],
-            'rtn_msg' => $payload['rtn_msg'],
-        ]);
-
-        return $payment->fresh();
     }
 
     /**
@@ -662,6 +826,35 @@ class PaymentService
         // 如果未來需要隱藏某些欄位，可以在這裡處理
 
         return $sanitized;
+    }
+
+    /**
+     * 當前通知正在處理時，回傳既有支付資料
+     */
+    private function resolveExistingPayment(string $gatewayOrderNo): Payment
+    {
+        $processed = $this->paymentCache->getProcessed($gatewayOrderNo);
+        if ($processed && isset($processed['payment_id'])) {
+            $payment = Payment::find($processed['payment_id']);
+            if ($payment) {
+                return $payment;
+            }
+        }
+
+        $pending = $this->paymentCache->getPending($gatewayOrderNo);
+        if ($pending && isset($pending['payment_id'])) {
+            $payment = Payment::find($pending['payment_id']);
+            if ($payment) {
+                return $payment;
+            }
+        }
+
+        $payment = Payment::where('gateway_order_no', $gatewayOrderNo)->first();
+        if ($payment) {
+            return $payment;
+        }
+
+        throw new \Exception('找不到對應的支付記錄');
     }
 }
 

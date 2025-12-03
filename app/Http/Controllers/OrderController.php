@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Constants\AppConstants;
+use App\Http\Requests\RefundRequest;
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\Refund;
 use App\Services\CartService;
 use App\Services\OrderService;
+use App\Services\RefundService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Log;
@@ -15,11 +18,13 @@ class OrderController extends Controller
 {
     protected $cartService;
     protected $orderService;
+    protected $refundService;
 
-    public function __construct(CartService $cartService, OrderService $orderService)
+    public function __construct(CartService $cartService, OrderService $orderService, RefundService $refundService)
     {
         $this->cartService = $cartService;
         $this->orderService = $orderService;
+        $this->refundService = $refundService;
     }
 
     /**
@@ -484,14 +489,17 @@ class OrderController extends Controller
     }
 
     /**
-     * 退款
+     * 退款申請或處理
      * POST /orders/{id}/refund
      * 
-     * @param Request $request
+     * 買家：申請退款（需提供銀行帳號）
+     * 管理員/賣家：處理退款（直接處理待處理的退款申請）
+     * 
+     * @param RefundRequest $request
      * @param int $id
      * @return JsonResponse
      */
-    public function refund(Request $request, int $id): JsonResponse
+    public function refund(RefundRequest $request, int $id): JsonResponse
     {
         try {
             $authenticatedUser = $request->user();
@@ -504,26 +512,85 @@ class OrderController extends Controller
                 ], AppConstants::HTTP_NOT_FOUND);
             }
 
-            // 檢查權限（通常只有 admin 或賣家可以退款）
-            if (!$authenticatedUser->isAdmin() && !$authenticatedUser->isSeller()) {
+            // 檢查訂單是否屬於該用戶（買家只能申請自己訂單的退款）
+            if ($authenticatedUser->isBuyer() && $order->user_id !== $authenticatedUser->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => '無權限執行此操作'
+                    'message' => '無權限操作此訂單'
                 ], AppConstants::HTTP_FORBIDDEN);
             }
 
-            // 轉換狀態為 REFUNDED
-            $updatedOrder = $this->orderService->changeOrderStatus($order, 'REFUNDED', $authenticatedUser->id, '訂單退款');
+            // 買家：申請退款
+            if ($authenticatedUser->isBuyer()) {
+                $bankAccountData = [
+                    'bank_name' => $request->input('bank_name'),
+                    'bank_code' => $request->input('bank_code'),
+                    'account_number' => $request->input('account_number'),
+                    'account_name' => $request->input('account_name'),
+                    'branch_name' => $request->input('branch_name'),
+                ];
+
+                $refund = $this->refundService->createRefund(
+                    $order,
+                    $authenticatedUser,
+                    $bankAccountData,
+                    $request->input('reason')
+                );
+
+                return response()->json([
+                    'success' => true,
+                    'message' => '退款申請已提交',
+                    'data' => [
+                        'refund_id' => $refund->id,
+                        'order_no' => $order->order_no,
+                        'status' => $refund->status,
+                        'amount' => $refund->amount,
+                        'created_at' => $refund->created_at,
+                    ]
+                ]);
+            }
+
+            // 管理員/賣家：處理退款
+            if ($authenticatedUser->isAdmin() || $authenticatedUser->isSeller()) {
+                // 檢查是否有待處理的退款申請
+                $refund = $this->refundService->getOrderRefund($order);
+
+                if (!$refund || $refund->status !== 'pending') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => '此訂單沒有待處理的退款申請'
+                    ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
+                }
+
+                // 處理退款（更新訂單狀態並還庫存）
+                $updatedOrder = $this->refundService->processRefund($refund, $authenticatedUser);
+
+                // 重新載入退款記錄以取得最新狀態
+                $refund->refresh();
+
+                return response()->json([
+                    'success' => true,
+                    'message' => '退款處理成功',
+                    'data' => [
+                        'refund_id' => $refund->id,
+                        'order_no' => $updatedOrder->order_no,
+                        'order_status' => $updatedOrder->status,
+                        'refund_status' => $refund->status,
+                        'amount' => $refund->amount,
+                        'bank_account' => [
+                            'bank_name' => $refund->bank_name,
+                            'account_number' => $refund->account_number,
+                            'account_name' => $refund->account_name,
+                        ],
+                        'completed_at' => $refund->completed_at,
+                    ]
+                ]);
+            }
 
             return response()->json([
-                'success' => true,
-                'message' => '訂單退款成功',
-                'data' => [
-                    'order_no' => $updatedOrder->order_no,
-                    'status' => $updatedOrder->status,
-                    'updated_at' => $updatedOrder->updated_at,
-                ]
-            ]);
+                'success' => false,
+                'message' => '無權限執行此操作'
+            ], AppConstants::HTTP_FORBIDDEN);
 
         } catch (\Exception $exception) {
             Log::error('訂單退款失敗', [
@@ -535,7 +602,7 @@ class OrderController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => '訂單退款失敗'
+                'message' => $exception->getMessage() ?: '訂單退款失敗'
             ], AppConstants::HTTP_UNPROCESSABLE_ENTITY);
         }
     }

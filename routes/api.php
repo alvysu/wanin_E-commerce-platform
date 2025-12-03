@@ -231,11 +231,6 @@ Route::middleware(CustomSanctumAuth::class)->prefix('payments')->group(function 
         ->whereNumber('paymentId')
         ->name('api.payments.status');
     
-    // 同步支付狀態（從金流商查詢）
-    Route::post('/{paymentId}/sync', [PaymentController::class, 'syncPaymentStatus'])
-        ->whereNumber('paymentId')
-        ->name('api.payments.sync');
-    
     // 查詢訂單的所有支付記錄
     Route::get('/orders/{orderId}/all', [PaymentController::class, 'getOrderPayments'])
         ->whereNumber('orderId')

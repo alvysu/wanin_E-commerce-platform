@@ -162,21 +162,8 @@ class PaymentController extends Controller
                 ], 403);
             }
 
-            // 如果狀態是 pending 且建立時間超過 1 分鐘，自動同步狀態
-            // 這樣可以確保查詢時獲得最新狀態
-            if ($payment->status === 'pending' && $payment->created_at->diffInMinutes(now()) > 1) {
-                try {
-                    $payment = $this->paymentService->syncPaymentStatus($payment);
-                } catch (\Exception $e) {
-                    // 同步失敗不影響查詢，只記錄日誌
-                    Log::warning('Auto sync payment status failed during query.', [
-                        'payment_id' => $paymentId,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            // 重新載入以確保取得最新狀態
+            // 注意：支付狀態主要透過 Webhook 自動更新
+            // 如果需要最新狀態，請等待 Webhook 通知或聯繫管理員
             $payment = $payment->fresh();
 
             return response()->json([
@@ -206,59 +193,6 @@ class PaymentController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => '查詢支付狀態失敗',
-            ], 500);
-        }
-    }
-
-    /**
-     * 同步支付狀態（從第三方金流查詢）
-     * 
-     * @param Request $request
-     * @param int $paymentId
-     * @return JsonResponse
-     */
-    public function syncPaymentStatus(Request $request, int $paymentId): JsonResponse
-    {
-        try {
-            $payment = Payment::with('order')->find($paymentId);
-
-            if (!$payment) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '支付記錄不存在',
-                ], 404);
-            }
-
-            // 驗證權限
-            if ($payment->order->user_id !== $request->user()->id) {
-                return response()->json([
-                    'success' => false,
-                    'message' => '無權限操作此支付記錄',
-                ], 403);
-            }
-
-            // 同步支付狀態
-            $payment = $this->paymentService->syncPaymentStatus($payment);
-
-            return response()->json([
-                'success' => true,
-                'message' => '支付狀態已同步',
-                'data' => [
-                    'payment_id' => $payment->id,
-                    'status' => $payment->status,
-                    'paid_at' => $payment->paid_at,
-                ],
-            ]);
-
-        } catch (\Exception $e) {
-            Log::error('Failed to sync payment status.', [
-                'payment_id' => $paymentId,
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => '同步支付狀態失敗：' . $e->getMessage(),
             ], 500);
         }
     }

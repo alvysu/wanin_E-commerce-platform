@@ -241,8 +241,9 @@ class OrderService
      * 
      * @param OrderItem $orderItem
      * @param int|null $orderId
+     * @param string|null $refType 參考類型（'order' 或 'refund'）
      */
-    private function restoreStock(OrderItem $orderItem, ?int $orderId = null): void
+    private function restoreStock(OrderItem $orderItem, ?int $orderId = null, ?string $refType = 'order'): void
     {
         $product = $orderItem->product;
         $sku = $orderItem->productSku ?? $product->defaultSku;
@@ -265,7 +266,7 @@ class OrderService
             'product_id' => $product->id,
             'delta' => $orderItem->qty, // 正數表示入庫
             'type' => 'in',
-            'ref_type' => 'order',
+            'ref_type' => $refType ?? 'order',
             'ref_id' => $orderId,
         ]);
     }
@@ -473,10 +474,10 @@ class OrderService
             }
         }
 
-        // 退款時還庫存
+        // 退款時還庫存（使用 'refund' 作為 ref_type 以便追蹤）
         if ($toStatus === 'REFUNDED' && $fromStatus === 'PAID') {
             foreach ($order->items as $item) {
-                $this->restoreStock($item, $order->id);
+                $this->restoreStock($item, $order->id, 'refund');
             }
         }
     }
