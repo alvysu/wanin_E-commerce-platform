@@ -168,6 +168,10 @@ Route::middleware(CustomSanctumAuth::class)->group(function () {
     Route::post('/products/{product}/skus', [ProductSkuController::class, 'store'])
         ->name('api.products.skus.store');
     
+    // 取得單一 SKU 詳情
+    Route::get('/products/skus/{sku}', [ProductSkuController::class, 'show'])
+        ->name('api.products.skus.show');
+    
     // 更新 SKU
     Route::put('/products/skus/{sku}', [ProductSkuController::class, 'update'])
         ->name('api.products.skus.update');

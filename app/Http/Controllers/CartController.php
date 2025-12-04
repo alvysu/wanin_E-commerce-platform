@@ -6,6 +6,7 @@ use App\Constants\AppConstants;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
+use App\Models\ProductSku;
 use App\Services\CartService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -105,6 +106,7 @@ class CartController extends Controller
         try {
             $request->validate([
                 'product_id' => 'required|integer|exists:products,id',
+                'product_sku_id' => 'nullable|integer|exists:product_skus,id',
                 'qty' => 'required|integer|min:' . AppConstants::CART_MIN_QUANTITY,
             ]);
         } catch (ValidationException $exception) {
@@ -118,9 +120,40 @@ class CartController extends Controller
         try {
             DB::beginTransaction();
 
-            // 檢查商品庫存
-            $product = Product::with('defaultSku')->findOrFail($request->product_id);
-            $availableStock = $product->defaultSku->available_stock ?? 0;
+            // 取得商品
+            $product = Product::findOrFail($request->product_id);
+            
+            // 決定使用哪個 SKU 來檢查庫存
+            $sku = null;
+            if ($request->has('product_sku_id') && $request->product_sku_id) {
+                // 如果提供了 product_sku_id，使用指定的 SKU
+                $sku = ProductSku::where('id', $request->product_sku_id)
+                    ->where('product_id', $product->id)
+                    ->first();
+                
+                if (!$sku) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => '指定的 SKU 不存在或與商品不符',
+                    ], AppConstants::HTTP_BAD_REQUEST);
+                }
+            } else {
+                // 如果沒有提供 product_sku_id，使用 defaultSku（向後兼容）
+                $product->load('defaultSku');
+                $sku = $product->defaultSku;
+            }
+            
+            if (!$sku) {
+                DB::rollBack();
+                return response()->json([
+                    'success' => false,
+                    'message' => '商品沒有可用的 SKU',
+                ], AppConstants::HTTP_BAD_REQUEST);
+            }
+            
+            // 檢查庫存
+            $availableStock = $sku->available_stock ?? 0;
             $requestedQuantity = $request->qty;
 
             if ($availableStock < $requestedQuantity) {
@@ -133,8 +166,14 @@ class CartController extends Controller
 
             $cart = $this->cartService->getOrCreateCart($request);
             
-            // 檢查是否已存在相同商品，如果存在則更新數量，否則新增
-            $existingCartItem = $cart->items()->where('product_id', $request->product_id)->first();
+            // 檢查是否已存在相同商品和 SKU 的購物車項目
+            $query = $cart->items()->where('product_id', $request->product_id);
+            if ($sku) {
+                $query->where('product_sku_id', $sku->id);
+            } else {
+                $query->whereNull('product_sku_id');
+            }
+            $existingCartItem = $query->first();
             
             if ($existingCartItem) {
                 $newQuantity = $existingCartItem->qty + $requestedQuantity;
@@ -152,6 +191,7 @@ class CartController extends Controller
             } else {
                 $cartItem = $cart->items()->create([
                     'product_id' => $request->product_id,
+                    'product_sku_id' => $sku->id,
                     'qty' => $requestedQuantity,
                 ]);
             }

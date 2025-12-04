@@ -66,6 +66,47 @@ class ProductSkuController extends Controller
     }
 
     /**
+     * 取得單一 SKU 詳情
+     * GET /api/products/skus/{sku}
+     */
+    public function show(string $sku): JsonResponse
+    {
+        try {
+            $skuModel = ProductSku::with(['product:id,name', 'optionValues:id,value,display_value'])
+                ->findOrFail($sku);
+            
+            // 檢查權限（商品的擁有者可以查看）
+            Gate::authorize('view', $skuModel->product);
+
+            return response()->json([
+                'success' => true,
+                'message' => '取得 SKU 成功',
+                'data' => $skuModel,
+            ], AppConstants::HTTP_OK);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => 'SKU 不存在',
+            ], AppConstants::HTTP_NOT_FOUND);
+        } catch (\Illuminate\Auth\Access\AuthorizationException $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => '您沒有權限執行此操作',
+            ], AppConstants::HTTP_FORBIDDEN);
+        } catch (\Exception $exception) {
+            Log::error('取得 SKU 失敗', [
+                'error' => $exception->getMessage(),
+                'trace' => $exception->getTraceAsString(),
+                'sku_id' => $sku,
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => '取得 SKU 失敗：' . $exception->getMessage(),
+            ], AppConstants::HTTP_INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
      * 更新 SKU
      * PUT /api/products/skus/{sku}
      */
