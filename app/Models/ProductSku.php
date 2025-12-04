@@ -18,9 +18,13 @@ class ProductSku extends Model
         'barcode',
         'price',
         'cost_price',
+        'promotional_price',
+        'promotion_start_at',
+        'promotion_end_at',
         'stock_qty',
         'safety_stock',
         'reserved_qty',
+        'last_stock_warning_at',
         'is_active',
         'is_default',
         'image_url',
@@ -30,9 +34,13 @@ class ProductSku extends Model
     protected $casts = [
         'price' => 'decimal:2',
         'cost_price' => 'decimal:2',
+        'promotional_price' => 'decimal:2',
+        'promotion_start_at' => 'datetime',
+        'promotion_end_at' => 'datetime',
         'stock_qty' => 'integer',
         'safety_stock' => 'integer',
         'reserved_qty' => 'integer',
+        'last_stock_warning_at' => 'datetime',
         'is_active' => 'boolean',
         'is_default' => 'boolean',
         'metadata' => 'array',
@@ -124,11 +132,78 @@ class ProductSku extends Model
     }
 
     /**
-     * Get the effective price (使用 SKU 價格或商品預設價格).
+     * Get the effective price (使用促銷價格、SKU 價格或商品預設價格).
      */
     public function getEffectivePriceAttribute(): string
     {
+        // 如果促銷有效，使用促銷價格
+        if ($this->isPromotionActive()) {
+            return $this->promotional_price;
+        }
+        
+        // 否則使用 SKU 價格或商品預設價格
         return $this->price ?? $this->product->price;
+    }
+
+    /**
+     * 檢查促銷是否有效（在促銷時間範圍內且有促銷價格）
+     */
+    public function isPromotionActive(): bool
+    {
+        if (!$this->promotional_price) {
+            return false;
+        }
+
+        $now = now();
+        
+        // 檢查是否在促銷時間範圍內
+        if ($this->promotion_start_at && $now->lt($this->promotion_start_at)) {
+            return false;
+        }
+        
+        if ($this->promotion_end_at && $now->gt($this->promotion_end_at)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * 檢查是否需要庫存預警
+     * 
+     * @param int|null $warningIntervalHours 預警間隔時間（小時），預設 24 小時內不重複預警
+     * @return bool
+     */
+    public function needsStockWarning(?int $warningIntervalHours = 24): bool
+    {
+        // 如果庫存高於安全庫存，不需要預警
+        if (!$this->isBelowSafetyStock()) {
+            return false;
+        }
+
+        // 如果沒有設置預警間隔，直接返回需要預警
+        if ($warningIntervalHours === null) {
+            return true;
+        }
+
+        // 檢查是否在預警間隔時間內已經發送過預警
+        if ($this->last_stock_warning_at) {
+            $hoursSinceLastWarning = now()->diffInHours($this->last_stock_warning_at);
+            if ($hoursSinceLastWarning < $warningIntervalHours) {
+                return false; // 在間隔時間內，不需要重複預警
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 標記已發送庫存預警
+     */
+    public function markStockWarningSent(): bool
+    {
+        $this->last_stock_warning_at = now();
+        return $this->save();
     }
 }
 
