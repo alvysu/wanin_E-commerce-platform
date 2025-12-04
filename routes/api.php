@@ -6,6 +6,9 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ProductOptionController;
+use App\Http\Controllers\ProductOptionValueController;
+use App\Http\Controllers\ProductSkuController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Middleware\CustomSanctumAuth;
@@ -109,6 +112,65 @@ Route::middleware(CustomSanctumAuth::class)->prefix('seller')->group(function ()
     
     Route::delete('/products/{id}', [ProductController::class, 'destroy'])
         ->name('api.seller.products.destroy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Product Option Routes（商品規格路由）
+|--------------------------------------------------------------------------
+| 商品規格管理功能，需要認證且僅商品擁有者可以操作
+*/
+
+Route::middleware(CustomSanctumAuth::class)->group(function () {
+    // 建立商品規格
+    Route::post('/products/{product}/options', [ProductOptionController::class, 'store'])
+        ->name('api.products.options.store');
+    
+    // 更新商品規格
+    Route::put('/products/options/{option}', [ProductOptionController::class, 'update'])
+        ->name('api.products.options.update');
+    
+    // 刪除商品規格
+    Route::delete('/products/options/{option}', [ProductOptionController::class, 'destroy'])
+        ->name('api.products.options.destroy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Product Option Value Routes（商品規格值路由）
+|--------------------------------------------------------------------------
+| 商品規格值管理功能，需要認證且僅商品擁有者可以操作
+*/
+
+Route::middleware(CustomSanctumAuth::class)->group(function () {
+    // 建立規格值
+    Route::post('/products/options/{option}/values', [ProductOptionValueController::class, 'store'])
+        ->name('api.products.options.values.store');
+    
+    // 更新規格值
+    Route::put('/products/options/values/{value}', [ProductOptionValueController::class, 'update'])
+        ->name('api.products.options.values.update');
+    
+    // 刪除規格值
+    Route::delete('/products/options/values/{value}', [ProductOptionValueController::class, 'destroy'])
+        ->name('api.products.options.values.destroy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Product SKU Routes（商品 SKU 路由）
+|--------------------------------------------------------------------------
+| 商品 SKU 管理功能，需要認證且僅商品擁有者可以操作
+*/
+
+Route::middleware(CustomSanctumAuth::class)->group(function () {
+    // 建立 SKU
+    Route::post('/products/{product}/skus', [ProductSkuController::class, 'store'])
+        ->name('api.products.skus.store');
+    
+    // 更新 SKU
+    Route::put('/products/skus/{sku}', [ProductSkuController::class, 'update'])
+        ->name('api.products.skus.update');
 });
 
 /*

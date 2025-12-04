@@ -130,11 +130,18 @@ class PaymentService
      */
     private function preparePaymentParams(Order $order, Payment $payment, array $options): array
     {
-        // 取得商品名稱列表
+        // 取得商品名稱列表，回傳 商品名稱 x 數量 的字串
+        // $itemNamesArray = [];
+        // foreach ($order->items as $item) {
+        //     $itemNamesArray[] = $item->product_name . ' x' . $item->qty;
+        // }
+        // $itemNames = implode('#', $itemNamesArray);
+        
+        // 方法鍊寫法
         $itemNames = $order->items->map(function ($item) {
             return $item->product_name . ' x' . $item->qty;
         })->implode('#');
-
+        
         // 基本參數
         $params = [
             'merchant_id' => (int) config('services.payment_gateway.merchant_id'),
@@ -195,7 +202,9 @@ class PaymentService
         ]);
 
         try {
+            //Laravel 預設是 JSON，所以要特別改格式
             // 使用 asForm() 發送 application/x-www-form-urlencoded 格式
+            //timeout(30)防止第三方金流 API 掛住或很慢時，系統一直卡住不回應
             $response = Http::timeout(30)
                 ->asForm()
                 ->post($endpoint, $params);

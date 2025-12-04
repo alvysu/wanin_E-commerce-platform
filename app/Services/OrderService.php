@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\ProductSku;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\StockWarningService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Database\Eloquent\Collection;
@@ -164,11 +165,16 @@ class OrderService
                 
                 // 取得 SKU（如果有 product_sku_id 則使用該 SKU，否則使用預設 SKU）
                 $sku = $cartItem->product_sku_id 
-                    ? ProductSku::find($cartItem->product_sku_id)
+                    ? ProductSku::with('product')->find($cartItem->product_sku_id)
                     : $product->defaultSku;
                 
                 if (!$sku) {
                     throw new \Exception("商品 {$product->name} 沒有 SKU 資訊");
+                }
+                
+                // 確保 product 關聯已載入（避免 N+1 查詢）
+                if (!$sku->relationLoaded('product')) {
+                    $sku->load('product');
                 }
                 
                 // 使用 SKU 價格或商品預設價格
@@ -234,6 +240,14 @@ class OrderService
             'ref_type' => 'order',
             'ref_id' => $orderId,
         ]);
+
+        // 檢查是否需要庫存預警（在事務提交後非同步處理）
+        // 注意：這裡在事務內檢查，但實際預警處理應該在事務提交後進行
+        // 如果需要在扣庫存後立即預警，可以改為使用 Job 非同步處理
+        if ($lockedSku->needsStockWarning()) {
+            // 使用 Job 非同步處理預警，避免在事務內執行耗時操作
+            \App\Jobs\CheckStockWarningsJob::dispatch([$lockedSku->id])->afterCommit();
+        }
     }
 
     /**

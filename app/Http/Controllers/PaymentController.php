@@ -56,7 +56,7 @@ class PaymentController extends Controller
                 ], 400);
             }
 
-            // 檢查是否已有待付款的支付記錄
+            // 檢查是否已有待付款的支付記錄，因為要等金流更新狀態，所以需要檢查
             $existingPayment = $order->payments()
                 ->where('status', 'pending')
                 ->where('expired_at', '>', now())
