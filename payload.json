@@ -1,0 +1,10 @@
+{
+    "merchant_id": 1,
+    "merchant_trade_no": "PAY20251126073827176",
+    "rtn_code": 1,
+    "rtn_msg": "交易成功",
+    "amount": 138532,
+    "payment_date": "2024/01/20 11:59:59",
+    "trade_date": "2024/01/20 11:59:59",
+    "check_mac_value": "B72F95872D4CBA6243CE7A92B32EC40A0B365503202D05DBDD163D318E6B3505"
+}

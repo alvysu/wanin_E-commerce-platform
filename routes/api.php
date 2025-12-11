@@ -307,3 +307,56 @@ Route::middleware(CustomSanctumAuth::class)->prefix('payments')->group(function 
         ->name('api.payments.gateway.query');
 });
 
+/*
+|--------------------------------------------------------------------------
+| Image Routes（圖片路由）
+|--------------------------------------------------------------------------
+| 圖片上傳、管理功能
+*/
+
+Route::middleware(CustomSanctumAuth::class)->prefix('images')->group(function () {
+    // 上傳多張圖片
+    Route::post('/upload', [\App\Http\Controllers\ImageController::class, 'upload'])
+        ->name('api.images.upload');
+    
+    // 取得圖片列表
+    Route::get('/', [\App\Http\Controllers\ImageController::class, 'index'])
+        ->name('api.images.index');
+    
+    // 取得單一圖片資訊
+    Route::get('/{id}', [\App\Http\Controllers\ImageController::class, 'show'])
+        ->whereNumber('id')
+        ->name('api.images.show');
+    
+    // 更新圖片排序
+    Route::patch('/sort', [\App\Http\Controllers\ImageController::class, 'updateSortOrder'])
+        ->name('api.images.sort');
+    
+    // 設定主圖
+    Route::patch('/{id}/primary', [\App\Http\Controllers\ImageController::class, 'setPrimary'])
+        ->whereNumber('id')
+        ->name('api.images.primary');
+    
+    // 刪除圖片
+    Route::delete('/{id}', [\App\Http\Controllers\ImageController::class, 'destroy'])
+        ->whereNumber('id')
+        ->name('api.images.destroy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Search Routes（搜尋路由）
+|--------------------------------------------------------------------------
+| 多條件搜尋功能
+*/
+
+Route::prefix('search')->group(function () {
+    // 多條件搜尋
+    Route::get('/', [\App\Http\Controllers\SearchController::class, 'search'])
+        ->name('api.search');
+    
+    // 清除搜尋快取（需要認證）
+    Route::middleware(CustomSanctumAuth::class)->delete('/cache', [\App\Http\Controllers\SearchController::class, 'clearCache'])
+        ->name('api.search.clear-cache');
+});
+

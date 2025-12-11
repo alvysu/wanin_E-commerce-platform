@@ -1,0 +1,870 @@
+{
+	"info": {
+		"_postman_id": "4fb8c202-de4e-423d-9fd2-72ae06683680",
+		"name": "SKU CRUD API",
+		"description": "商品規格、規格值和 SKU 的完整 CRUD 操作",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "47031452"
+	},
+	"item": [
+		{
+			"name": "1. 完整流程（從註冊開始）",
+			"item": [
+				{
+					"name": "1.1 註冊賣家帳號",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data.token) {",
+									"        pm.environment.set(\"api_token\", jsonData.data.token);",
+									"        pm.environment.set(\"user_id\", jsonData.data.user.id);",
+									"        pm.environment.set(\"user_role\", jsonData.data.user.role);",
+									"        console.log(\"註冊成功！Token 已儲存:\", jsonData.data.token);",
+									"        console.log(\"使用者 ID:\", jsonData.data.user.id);",
+									"        console.log(\"使用者角色:\", jsonData.data.user.role);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"test_seller\",\n  \"email\": \"seller_test@example.com\",\n  \"password\": \"password123\",\n  \"password_confirmation\": \"password123\",\n  \"role\": \"seller\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/auth/register",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"register"
+							]
+						},
+						"description": "註冊一個新的賣家帳號，token 會自動儲存。\n\n**注意：**如果帳號已存在，請改用「登入」請求"
+					},
+					"response": []
+				},
+				{
+					"name": "1.2 登入",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data.token) {",
+									"        pm.environment.set(\"api_token\", jsonData.data.token);",
+									"        pm.environment.set(\"user_id\", jsonData.data.user.id);",
+									"        pm.environment.set(\"user_role\", jsonData.data.user.role);",
+									"        console.log(\"登入成功！Token 已儲存:\", jsonData.data.token);",
+									"        console.log(\"使用者 ID:\", jsonData.data.user.id);",
+									"        console.log(\"使用者角色:\", jsonData.data.user.role);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"seller_test@example.com\",\n  \"password\": \"password123\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/auth/login",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
+						},
+						"description": "登入並獲取 token，token 會自動儲存到環境變數 api_token"
+					},
+					"response": []
+				},
+				{
+					"name": "1.3 建立新商品",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        pm.environment.set(\"product_id\", jsonData.data.id);",
+									"        console.log(\"商品建立成功！商品 ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"category_id\": 1,\n  \"name\": \"測試商品 - 有規格版本002\",\n  \"sku\": \"TEST-PRODUCT-002\",\n  \"price\": 1000.00,\n  \"is_active\": true,\n  \"stock_qty\": 0,\n  \"safety_stock\": 0\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/seller/products",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"seller",
+								"products"
+							]
+						},
+						"description": "建立一個新商品，商品 ID 會自動儲存到環境變數 product_id。\n\n**注意：**請確認 category_id 存在於資料庫中"
+					},
+					"response": []
+				},
+				{
+					"name": "1.4 取得當前使用者資訊",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/auth/me",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"me"
+							]
+						},
+						"description": "檢查當前登入使用者的資訊，確認角色和 ID"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "2. 商品規格 (ProductOption)",
+			"item": [
+				{
+					"name": "建立商品規格",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        pm.environment.set(\"option_id\", jsonData.data.id);",
+									"        console.log(\"商品規格建立成功！規格 ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"color\",\n  \"display_name\": \"顏色\",\n  \"sort_order\": 1,\n  \"is_active\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/{{product_id}}/options",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"{{product_id}}",
+								"options"
+							]
+						},
+						"description": "為商品建立規格（如：顏色、尺寸），規格 ID 會自動儲存到環境變數 option_id"
+					},
+					"response": []
+				},
+				{
+					"name": "更新商品規格",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"display_name\": \"顏色規格\",\n  \"sort_order\": 1,\n  \"is_active\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/options/{{option_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"{{option_id}}"
+							]
+						},
+						"description": "更新商品規格的名稱、排序等資訊"
+					},
+					"response": []
+				},
+				{
+					"name": "刪除商品規格",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/products/options/{{option_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"{{option_id}}"
+							]
+						},
+						"description": "刪除商品規格（軟刪除，如果已有 SKU 使用此規格的規格值則無法刪除）"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "3. 規格值 (ProductOptionValue)",
+			"item": [
+				{
+					"name": "建立規格值 - 紅色",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        pm.environment.set(\"value_id\", jsonData.data.id);",
+									"        console.log(\"規格值建立成功！規格值 ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"value\": \"red\",\n  \"display_value\": \"紅色\",\n  \"color_code\": \"#FF0000\",\n  \"sort_order\": 1,\n  \"is_active\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/options/{{option_id}}/values",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"{{option_id}}",
+								"values"
+							]
+						},
+						"description": "為規格建立規格值（如：紅色、藍色），規格值 ID 會自動儲存到環境變數 value_id"
+					},
+					"response": []
+				},
+				{
+					"name": "建立規格值 - 藍色",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        // 儲存為 value_id_blue，避免覆蓋紅色的 value_id",
+									"        pm.environment.set(\"value_id_blue\", jsonData.data.id);",
+									"        console.log(\"規格值（藍色）建立成功！規格值 ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"value\": \"blue\",\n  \"display_value\": \"藍色\",\n  \"color_code\": \"#0000FF\",\n  \"sort_order\": 2,\n  \"is_active\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/options/{{option_id}}/values",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"{{option_id}}",
+								"values"
+							]
+						},
+						"description": "為規格建立第二個規格值（藍色），規格值 ID 會自動儲存到環境變數 value_id_blue"
+					},
+					"response": []
+				},
+				{
+					"name": "更新規格值",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"display_value\": \"深紅色\",\n  \"color_code\": \"#CC0000\",\n  \"sort_order\": 1\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/options/values/{{value_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"values",
+								"{{value_id}}"
+							]
+						},
+						"description": "更新規格值的顯示名稱、顏色代碼等資訊"
+					},
+					"response": []
+				},
+				{
+					"name": "刪除規格值",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/products/options/values/{{value_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"options",
+								"values",
+								"{{value_id}}"
+							]
+						},
+						"description": "刪除規格值（軟刪除，如果已有 SKU 使用此規格值則無法刪除）"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "4. SKU (ProductSku)",
+			"item": [
+				{
+					"name": "建立 SKU - 紅色",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        pm.environment.set(\"sku_id\", jsonData.data.id);",
+									"        console.log(\"SKU 建立成功！SKU ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"sku_code\": \"SKU-RED-001\",\n  \"barcode\": \"1234567890123\",\n  \"price\": 1000.00,\n  \"cost_price\": 800.00,\n  \"promotional_price\": null,\n  \"promotion_start_at\": null,\n  \"promotion_end_at\": null,\n  \"stock_qty\": 100,\n  \"safety_stock\": 10,\n  \"is_active\": true,\n  \"is_default\": false,\n  \"image_url\": \"https://example.com/images/sku-red.jpg\",\n  \"option_value_ids\": [{{value_id}}]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/{{product_id}}/skus",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"{{product_id}}",
+								"skus"
+							]
+						},
+						"description": "建立 SKU，指定規格組合、初始庫存、價格等資訊。SKU ID 會自動儲存到環境變數 sku_id。\n\n**注意：**option_value_ids 會自動使用 {{value_id}}，請先建立規格值"
+					},
+					"response": []
+				},
+				{
+					"name": "建立 SKU - 藍色",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        // 儲存為 sku_id_blue，避免覆蓋紅色的 sku_id",
+									"        pm.environment.set(\"sku_id_blue\", jsonData.data.id);",
+									"        console.log(\"SKU（藍色）建立成功！SKU ID:\", jsonData.data.id);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"sku_code\": \"SKU-BLUE-001\",\n  \"barcode\": \"1234567890124\",\n  \"price\": 1100.00,\n  \"cost_price\": 850.00,\n  \"promotional_price\": null,\n  \"promotion_start_at\": null,\n  \"promotion_end_at\": null,\n  \"stock_qty\": 80,\n  \"safety_stock\": 10,\n  \"is_active\": true,\n  \"is_default\": false,\n  \"image_url\": \"https://example.com/images/sku-blue.jpg\",\n  \"option_value_ids\": [{{value_id_blue}}]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/{{product_id}}/skus",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"{{product_id}}",
+								"skus"
+							]
+						},
+						"description": "建立第二個 SKU（藍色）。\n\n**注意：**需要先建立「建立規格值 - 藍色」，並手動將回應中的 ID 設定到環境變數 value_id_blue，或直接修改 option_value_ids 為正確的 ID"
+					},
+					"response": []
+				},
+				{
+					"name": "更新 SKU - 部分更新",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"price\": 1200.00,\n  \"stock_qty\": 150,\n  \"is_active\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/skus/{{sku_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"skus",
+								"{{sku_id}}"
+							]
+						},
+						"description": "部分更新 SKU（只更新價格和庫存）"
+					},
+					"response": []
+				},
+				{
+					"name": "更新 SKU - 完整更新",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"sku_code\": \"SKU-RED-001-UPDATED\",\n  \"price\": 1200.00,\n  \"cost_price\": 900.00,\n  \"promotional_price\": null,\n  \"promotion_start_at\": null,\n  \"promotion_end_at\": null,\n  \"stock_qty\": 150,\n  \"safety_stock\": 15,\n  \"is_active\": true,\n  \"image_url\": \"https://example.com/images/sku-red-updated.jpg\",\n  \"option_value_ids\": [{{value_id}}, {{value_id_blue}}]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/skus/{{sku_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"skus",
+								"{{sku_id}}"
+							]
+						},
+						"description": "完整更新 SKU 的所有資訊，包括規格組合"
+					},
+					"response": []
+				},
+				{
+					"name": "建立 SKU - 帶促銷價格",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    var jsonData = pm.response.json();",
+									"    if (jsonData.success && jsonData.data && jsonData.data.id) {",
+									"        pm.environment.set(\"sku_id_promo\", jsonData.data.id);",
+									"        console.log(\"SKU（促銷）建立成功！SKU ID:\", jsonData.data.id);",
+									"        console.log(\"促銷價格:\", jsonData.data.promotional_price);",
+									"        console.log(\"促銷開始時間:\", jsonData.data.promotion_start_at);",
+									"        console.log(\"促銷結束時間:\", jsonData.data.promotion_end_at);",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"sku_code\": \"SKU-PROMO-001\",\n  \"barcode\": \"1234567890125\",\n  \"price\": 1000.00,\n  \"cost_price\": 800.00,\n  \"promotional_price\": 800.00,\n  \"promotion_start_at\": \"2024-12-01 00:00:00\",\n  \"promotion_end_at\": \"2024-12-31 23:59:59\",\n  \"stock_qty\": 100,\n  \"safety_stock\": 10,\n  \"is_active\": true,\n  \"is_default\": false,\n  \"image_url\": \"https://example.com/images/sku-promo.jpg\",\n  \"option_value_ids\": [{{value_id}}]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/{{product_id}}/skus",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"{{product_id}}",
+								"skus"
+							]
+						},
+						"description": "建立帶有促銷價格的 SKU。\n\n**注意事項：**\n- 促銷價格必須小於原價（price）\n- 促銷結束時間必須晚於開始時間\n- 如果設置了促銷價格，必須同時設置開始和結束時間\n- 在促銷時間範圍內，effective_price 會自動使用促銷價格\n- SKU ID 會自動儲存到環境變數 sku_id_promo"
+					},
+					"response": []
+				},
+				{
+					"name": "更新 SKU - 設置促銷價格",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"promotional_price\": 800.00,\n  \"promotion_start_at\": \"2024-12-01 00:00:00\",\n  \"promotion_end_at\": \"2024-12-31 23:59:59\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/skus/{{sku_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"skus",
+								"{{sku_id}}"
+							]
+						},
+						"description": "為現有 SKU 設置促銷價格和促銷時間範圍。\n\n**注意事項：**\n- 促銷價格必須小於原價（price）\n- 促銷結束時間必須晚於開始時間\n- 如果設置了促銷價格，必須同時設置開始和結束時間\n- 在促銷時間範圍內，effective_price 會自動使用促銷價格\n\n**測試建議：**\n1. 先執行此請求設置促銷\n2. 檢查回應中的 effective_price 是否為促銷價格（如果在促銷時間範圍內）"
+					},
+					"response": []
+				},
+				{
+					"name": "更新 SKU - 取消促銷",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"promotional_price\": null,\n  \"promotion_start_at\": null,\n  \"promotion_end_at\": null\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/skus/{{sku_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"skus",
+								"{{sku_id}}"
+							]
+						},
+						"description": "取消 SKU 的促銷價格（將促銷相關欄位設為 null）。\n\n**注意：**取消促銷後，effective_price 會恢復使用原價（price）"
+					},
+					"response": []
+				},
+				{
+					"name": "更新 SKU - 只更新促銷結束時間",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{api_token}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"promotion_end_at\": \"2025-01-31 23:59:59\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/products/skus/{{sku_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"products",
+								"skus",
+								"{{sku_id}}"
+							]
+						},
+						"description": "只更新促銷結束時間（延長促銷期間）。\n\n**注意：**\n- 只能更新結束時間，不能只更新開始時間\n- 新的結束時間必須晚於現有的開始時間\n- 此功能用於延長促銷活動"
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:8081",
+			"type": "string"
+		},
+		{
+			"key": "api_token",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "product_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "option_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "value_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "sku_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "user_id",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "user_role",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "value_id_blue",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "sku_id_blue",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "sku_id_promo",
+			"value": "",
+			"type": "string"
+		}
+	]
+}

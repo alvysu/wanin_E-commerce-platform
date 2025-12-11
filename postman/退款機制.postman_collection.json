@@ -1,0 +1,220 @@
+{
+	"info": {
+		"_postman_id": "refund-api-collection",
+		"name": "退款機制 API",
+		"description": "退款申請與處理相關 API",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "1. 買家申請退款",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"if (pm.response.code === 200) {",
+							"    var jsonData = pm.response.json();",
+							"    if (jsonData.success) {",
+							"        pm.environment.set('refund_id', jsonData.data.refund_id);",
+							"        console.log('退款申請成功，refund_id: ' + jsonData.data.refund_id);",
+							"    }",
+							"}"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Accept",
+						"value": "application/json",
+						"type": "text"
+					},
+					{
+						"key": "Authorization",
+						"value": "Bearer {{buyer_token}}",
+						"type": "text",
+						"description": "買家登入後取得的 token"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"reason\": \"商品不符合需求，想要退款\",\n    \"bank_name\": \"台灣銀行\",\n    \"bank_code\": \"004\",\n    \"account_number\": \"1234567890123\",\n    \"account_name\": \"王小明\",\n    \"branch_name\": \"台北分行\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{base_url}}/api/orders/{{order_id}}/refund",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"orders",
+						"{{order_id}}",
+						"refund"
+					]
+				},
+				"description": "買家申請退款，需要提供銀行帳號資訊。\n\n**注意事項：**\n- 訂單狀態必須是 `paid`\n- 只能申請自己訂單的退款\n- 銀行帳號資訊為必填（bank_code 和 branch_name 為選填）"
+			},
+			"response": []
+		},
+		{
+			"name": "2. 管理員/賣家處理退款",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"if (pm.response.code === 200) {",
+							"    var jsonData = pm.response.json();",
+							"    if (jsonData.success) {",
+							"        console.log('退款處理成功');",
+							"        console.log('訂單狀態: ' + jsonData.data.order_status);",
+							"        console.log('退款狀態: ' + jsonData.data.refund_status);",
+							"    }",
+							"}"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Accept",
+						"value": "application/json",
+						"type": "text"
+					},
+					{
+						"key": "Authorization",
+						"value": "Bearer {{admin_token}}",
+						"type": "text",
+						"description": "管理員或賣家登入後取得的 token"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"reason\": \"同意退款\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{base_url}}/api/orders/{{order_id}}/refund",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"orders",
+						"{{order_id}}",
+						"refund"
+					]
+				},
+				"description": "管理員或賣家處理待處理的退款申請。\n\n**注意事項：**\n- 必須有待處理的退款申請（status: pending）\n- 處理後會自動更新訂單狀態為 `refunded`\n- 會自動歸還庫存\n- reason 為選填，用於記錄處理原因"
+			},
+			"response": []
+		},
+		{
+			"name": "3. 查詢訂單詳情（含退款記錄）",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Accept",
+						"value": "application/json",
+						"type": "text"
+					},
+					{
+						"key": "Authorization",
+						"value": "Bearer {{buyer_token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/orders/{{order_id}}",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"orders",
+						"{{order_id}}"
+					]
+				},
+				"description": "查詢訂單詳情，可以查看訂單狀態和相關資訊。"
+			},
+			"response": []
+		},
+		{
+			"name": "4. 查詢訂單狀態歷史",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Accept",
+						"value": "application/json",
+						"type": "text"
+					},
+					{
+						"key": "Authorization",
+						"value": "Bearer {{buyer_token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/api/orders/{{order_id}}/transitions",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"api",
+						"orders",
+						"{{order_id}}",
+						"transitions"
+					]
+				},
+				"description": "查詢訂單狀態轉換歷史，可以看到訂單從 pending -> paid -> refunded 的完整流程。"
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:8081",
+			"type": "string"
+		},
+		{
+			"key": "order_id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "buyer_token",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "admin_token",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "refund_id",
+			"value": "",
+			"type": "string"
+		}
+	]
+}
+
